@@ -1,0 +1,10 @@
+# 分身创建桌面项目会话时安装的权限配置。可随项目迁移到新机器。
+# 保留目标项目已有的其他配置；不包含账号、凭证或本机绝对路径。
+approval_policy = "on-request"
+approvals_reviewer = "auto_review"
+sandbox_mode = "workspace-write"
+
+[sandbox_workspace_write]
+network_access = true
+exclude_tmpdir_env_var = false
+exclude_slash_tmp = false

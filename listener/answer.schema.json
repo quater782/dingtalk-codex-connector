@@ -1,0 +1,10 @@
+{
+  "type":"object","additionalProperties":false,
+  "properties":{
+    "decision":{"type":"string","enum":["draft_ready","needs_user"]},
+    "summary":{"type":"string"},"reply_draft":{"type":"string","minLength":1},"reason":{"type":"string"},
+    "evidence":{"type":"array","items":{"type":"string"}},
+    "proposed_updates":{"type":"array","items":{"type":"string"}}
+  },
+  "required":["decision","summary","reply_draft","reason","evidence","proposed_updates"]
+}
