@@ -3,13 +3,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import time
 import uuid
 
 import dws_traffic
+from runtime_dependencies import check_dws_version, sync_dws, verified_dws
 import connector_settings
 import codex_settings
 from twin_listener import dws_exe, run_dws, write_json
@@ -32,11 +32,18 @@ class Setup:
     def snapshot(self):
         try:dws_installed=Path(dws_exe()).is_file()
         except FileNotFoundError:dws_installed=False
+        version=problem=''
+        if dws_installed:
+            try:
+                if verified_dws(dws_exe()):version=check_dws_version(dws_exe())
+                else:problem='现有 DWS 与分身版本不一致，连接时将自动同步。'
+            except ValueError as exc:problem=str(exc)
+            except OSError:problem="无法读取 DWS，请检查安装目录。"
         state=self.state()
-        return {'initialized':self.config.exists(),'codex_installed':connector_settings.discover('codex')['installed'],
+        return {'dws_version':version,'initialized':self.config.exists(),'codex_installed':connector_settings.discover('codex')['installed'],
             'dws_installed':dws_installed,'codex_connected':bool(state.get('codex_checked_at',0)>time.time()-3600),
-            'dws_connected':bool(state.get('identity')),'owner_name':state.get('identity',{}).get('name',''),
-            'message':'先安装并登录 Codex 桌面，再连接 Codex 和本人的钉钉。凭证保存在各软件中。'}
+            'dws_connected':bool(version and state.get('identity')),'owner_name':(state.get('identity') or {}).get('name',''),
+            'message':problem or (f'DWS {version} 已就绪。' if version else '连接钉钉时将自动同步 DWS。')+'请依次连接 Codex 和钉钉。'}
 
     def connect_codex(self):
         self.save(codex_checked_at=0)
@@ -54,15 +61,7 @@ class Setup:
 
     def connect_dws(self,selected=None):
         self.save(identity=None,dws_checked_at=0)
-        try:dws_exe()
-        except FileNotFoundError:
-            npm=shutil.which('npm.cmd' if os.name=='nt' else 'npm')
-            if not npm:raise ValueError('未安装 DWS，请安装 Node.js 后重试。')
-            # Only this fixed, official package is installable from setup.
-            proc=subprocess.run([npm,'install','--global','dingtalk-workspace-cli@1.0.72'],
-                stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
-                timeout=180,creationflags=CREATE_NO_WINDOW)
-            if proc.returncode:raise ValueError('DWS 安装失败，请检查网络后重试。')
+        version=sync_dws()
         profiles=self.profiles()
         if selected:
             matches=[p for p in profiles if p.get('profile')==selected]
@@ -97,7 +96,7 @@ class Setup:
             if old.get('profile')!=profile or old.get('self_open_id')!=identity['open_id']:
                 raise ValueError('此目录已有其他账号的分身，请使用独立安装目录。未覆盖已有数据。')
         self.save(identity=identity,dws_checked_at=time.time())
-        return {'owner_name':identity['name'],'message':'已核实本人账号及组织，可以初始化。'}
+        return {'owner_name':identity['name'],'message':f'DWS {version} · 已核实本人账号及组织，可以初始化。'}
 
     @staticmethod
     def login(profile):
@@ -114,6 +113,7 @@ class Setup:
         if self.config.exists():return {'initialized':True,'message':'已初始化，保留现有配置与个人资料。'}
         if not person or min(state.get('codex_checked_at',0),state.get('dws_checked_at',0))<time.time()-3600:
             raise ValueError('请先完成 Codex 与本人钉钉连接检查。')
+        sync_dws()
         status=run_dws(['auth','status'],{'profile':person['profile']},20)
         if (status.get('authenticated') is not True or status.get('token_valid') is False
                 or status.get('user_id')!=person['user_id'] or status.get('corp_id')!=person['corp_id']):

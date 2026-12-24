@@ -90,17 +90,15 @@ class TwinBuilderWindow {
  }
  void Refresh(){if(jobId.Length>0&&Active())Run(new {action="status",job_id=jobId},Render,true);}
  void Open(string path){try{if(path.Length>0&&File.Exists(path)||Directory.Exists(path))Process.Start(new ProcessStartInfo(path){UseShellExecute=true});}catch(Exception ex){hint.Text="无法打开："+ex.Message;}}
- public void Show(){
-  dialog=new Window{Title="创建或补齐数字分身",Owner=owner,Width=760,Height=820,MinWidth=650,MinHeight=680,
-   WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=new SolidColorBrush(Color.FromRgb(248,249,250)),UseLayoutRounding=true};
-  if(owner!=null){dialog.FontFamily=owner.FontFamily;dialog.Resources=owner.Resources;}dialog.FontSize=13;
-  dialog.Width=Math.Min(dialog.Width,SystemParameters.WorkArea.Width);dialog.Height=Math.Min(dialog.Height,SystemParameters.WorkArea.Height);
+ public void Show(){Build().ShowDialog();}
+ internal Window Build(){
+  dialog=TwinSettingsUi.Dialog("构建分身",owner,760,820);
   var page=new Grid{Margin=new Thickness(24)};
   page.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});page.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
   page.RowDefinitions.Add(new RowDefinition());page.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-  var header=new StackPanel();header.Children.Add(new TextBlock{Text="把已有工作沉淀成自己的分身",FontSize=17,FontWeight=FontWeights.SemiBold,Foreground=new SolidColorBrush(Color.FromRgb(35,39,43))});
-  header.Children.Add(new TextBlock{Text="自我蒸馏：选择材料 → AI 梳理 → 预览后启用或导出",Foreground=Brushes.DimGray,Margin=new Thickness(0,10,0,5)});
-  hostLabel=new TextBlock{Text="正在读取当前构建宿主…",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.DimGray,Margin=new Thickness(0,0,0,12)};header.Children.Add(hostLabel);page.Children.Add(header);
+  var header=new StackPanel();header.Children.Add(new TextBlock{Text="构建分身",FontSize=23,FontWeight=FontWeights.SemiBold,Foreground=TwinSettingsUi.Ink});
+  header.Children.Add(new TextBlock{Text="选择工作材料，预览 AI 整理的个人画像，再决定是否启用。",Foreground=TwinSettingsUi.Muted,Margin=new Thickness(0,10,0,5)});
+  hostLabel=new TextBlock{Text="正在读取当前构建宿主…",TextWrapping=TextWrapping.Wrap,Foreground=TwinSettingsUi.Muted,Margin=new Thickness(0,0,0,12)};header.Children.Add(hostLabel);page.Children.Add(header);
   var form=new StackPanel();Grid.SetRow(form,1);page.Children.Add(form);
   var identity=new Grid();identity.ColumnDefinitions.Add(new ColumnDefinition());identity.ColumnDefinitions.Add(new ColumnDefinition());identity.ColumnDefinitions.Add(new ColumnDefinition());
   var a=new StackPanel{Margin=new Thickness(0,0,10,0)};Label(a,"本人称呼");person=new TextBox{MaxLength=80,Padding=new Thickness(7)};a.Children.Add(person);identity.Children.Add(a);
@@ -108,9 +106,9 @@ class TwinBuilderWindow {
   var c=new StackPanel();Label(c,"使用这个分身的软件");target=new ComboBox{ItemsSource=new[]{"Codex","WorkBuddy","Claude Code"},SelectedIndex=0,Padding=new Thickness(5)};c.Children.Add(target);Grid.SetColumn(c,2);identity.Children.Add(c);form.Children.Add(identity);
   Label(form,"工作材料位置（当前分身工程或明确选择的本地工作文件夹，只读）");
   var materialRow=new Grid();materialRow.ColumnDefinitions.Add(new ColumnDefinition());materialRow.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-  materials=new TextBox{Text=Path.GetFullPath(Path.Combine(root,"..")),Padding=new Thickness(7),Margin=new Thickness(0,0,8,0)};materialRow.Children.Add(materials);
+  materials=new TextBox{Text=preview?"工作材料文件夹":Path.GetFullPath(Path.Combine(root,"..")),Padding=new Thickness(7),Margin=new Thickness(0,0,8,0)};materialRow.Children.Add(materials);
   browse=new Button{Content="选择文件夹",Padding=new Thickness(12,6,12,6)};Grid.SetColumn(browse,1);materialRow.Children.Add(browse);form.Children.Add(materialRow);
-  form.Children.Add(new TextBlock{Text="先读取目录与可用正文；AI 构建时将这些材料交给当前所选办公 AI。凭证和留出评测不参与。",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.DimGray,FontSize=12,Margin=new Thickness(0,7,0,12)});
+  form.Children.Add(new TextBlock{Text="先读取目录与可用正文；AI 构建时将这些材料交给当前所选办公 AI。凭证和留出评测不参与。",TextWrapping=TextWrapping.Wrap,Foreground=TwinSettingsUi.Muted,FontSize=14,Margin=new Thickness(0,7,0,12)});
   var actions=new StackPanel{Orientation=Orientation.Horizontal};
   discover=new Button{Content="1  只读发现",Padding=new Thickness(15,8,15,8),Margin=new Thickness(0,0,8,0)};
   build=new Button{Content="2  交给 AI 构建",Padding=new Thickness(15,8,15,8),Margin=new Thickness(0,0,8,0)};
@@ -118,11 +116,11 @@ class TwinBuilderWindow {
   var historyRow=new Grid{Margin=new Thickness(0,14,0,10)};historyRow.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});historyRow.ColumnDefinitions.Add(new ColumnDefinition());
   historyRow.Children.Add(new TextBlock{Text="最近任务",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,10,0)});recent=new ComboBox{DisplayMemberPath="Label",MinWidth=280};Grid.SetColumn(recent,1);historyRow.Children.Add(recent);form.Children.Add(historyRow);
   stepLabel=new TextBlock{Text="尚未开始",FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,2,0,5)};form.Children.Add(stepLabel);
-  hint=new TextBlock{Text="填写本人称呼后，开始只读发现。",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.DimGray,Margin=new Thickness(0,0,0,10)};form.Children.Add(hint);
+  hint=new TextBlock{Text="填写本人称呼后，开始只读发现。",TextWrapping=TextWrapping.Wrap,Foreground=TwinSettingsUi.Muted,Margin=new Thickness(0,0,0,10)};form.Children.Add(hint);
   details=new TextBox{IsReadOnly=true,TextWrapping=TextWrapping.Wrap,AcceptsReturn=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalContentAlignment=VerticalAlignment.Top,
-   Background=Brushes.White,BorderBrush=new SolidColorBrush(Color.FromRgb(222,225,228)),Padding=new Thickness(14),Text="这里会显示发现范围、材料数量、AI 构建进度与产物。"};Grid.SetRow(details,2);page.Children.Add(details);
-  var footer=new StackPanel{Margin=new Thickness(0,14,0,0)};footer.Children.Add(new TextBlock{Text="新分身保存在独立任务目录。关闭窗口后后台任务继续，可从最近任务恢复查看；本次不会替换在用分身。",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.DimGray,FontSize=12,Margin=new Thickness(0,0,0,10)});
-  var links=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};openReport=new Button{Content="预览报告",Margin=new Thickness(0,0,8,0),Padding=new Thickness(12,7,12,7)};openFolder=new Button{Content="打开产物文件夹",Margin=new Thickness(0,0,8,0),Padding=new Thickness(12,7,12,7)};var close=new Button{Content="关闭",Padding=new Thickness(12,7,12,7)};applyProfile=TwinSettingsUi.Button("启用本人画像",true);links.Children.Add(openReport);links.Children.Add(applyProfile);links.Children.Add(openFolder);links.Children.Add(close);footer.Children.Add(links);Grid.SetRow(footer,3);page.Children.Add(footer);dialog.Content=page;
+   Background=Brushes.White,BorderBrush=TwinSettingsUi.Line,Padding=new Thickness(14),Text="这里会显示发现范围、材料数量、AI 构建进度与产物。"};Grid.SetRow(details,2);page.Children.Add(details);
+  var footer=new StackPanel{Margin=new Thickness(0,14,0,0)};footer.Children.Add(new TextBlock{Text="新分身保存在独立任务目录。关闭窗口后后台任务继续，可从最近任务恢复查看；本次不会替换在用分身。",TextWrapping=TextWrapping.Wrap,Foreground=TwinSettingsUi.Muted,FontSize=14,Margin=new Thickness(0,0,0,10)});
+  var links=new WrapPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};openReport=new Button{Content="预览报告",Margin=new Thickness(0,0,8,0),Padding=new Thickness(12,7,12,7)};openFolder=new Button{Content="打开产物文件夹",Margin=new Thickness(0,0,8,0),Padding=new Thickness(12,7,12,7)};var close=new Button{Content="关闭",Padding=new Thickness(12,7,12,7)};applyProfile=TwinSettingsUi.Button("启用本人画像",true);links.Children.Add(openReport);links.Children.Add(applyProfile);links.Children.Add(openFolder);links.Children.Add(close);footer.Children.Add(links);Grid.SetRow(footer,3);page.Children.Add(footer);page.MinHeight=710;dialog.Content=new ScrollViewer{VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=page};
   person.TextChanged+=delegate{Changed();};name.TextChanged+=delegate{Changed();};materials.TextChanged+=delegate{Changed();};target.SelectionChanged+=delegate{Changed();};
   browse.Click+=delegate{using(var picker=new Forms.FolderBrowserDialog{Description="选择本地工作材料文件夹（只读，产物另存）",SelectedPath=materials.Text,ShowNewFolderButton=false})if(picker.ShowDialog()==Forms.DialogResult.OK)materials.Text=picker.SelectedPath;};
   discover.Click+=delegate{Run(new {action="start_discovery",owner=person.Text.Trim(),name=name.Text.Trim(),target=targets[target.SelectedIndex],materials=materials.Text.Trim()},Render,false);};
@@ -141,6 +139,6 @@ class TwinBuilderWindow {
      if(jobId.Length==0){person.Text=S(row,"owner");name.Text=S(row,"name");int at=Array.IndexOf(targets,S(row,"target"));if(at>=0)target.SelectedIndex=at;Render(row);}}}
    loading=false;hint.Text=jobId.Length>0?hint.Text:S(result,"message");timer.Start();
   },false);
-  Buttons();dialog.ShowDialog();
+  Buttons();return dialog;
  }
 }

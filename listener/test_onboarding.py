@@ -16,6 +16,10 @@ from allowlist_settings import Settings
 
 class Onboarding(unittest.TestCase):
     def setUp(self):
+        self.version=patch.object(onboarding,'sync_dws',return_value='1.0.72')
+        self.probe=self.version.start();self.addCleanup(self.version.stop)
+        native=patch.object(onboarding,'dws_exe',return_value='dws.exe')
+        native.start();self.addCleanup(native.stop)
         self.temp=tempfile.TemporaryDirectory();self.root=Path(self.temp.name);self.setup=onboarding.Setup(self.root)
         self.profile={'profile':'corp:me','corpId':'corp','userId':'me','userName':'新用户','corpName':'本人组织','isOrgCurrent':True}
         self.status={'authenticated':True,'token_valid':True,'refresh_token_valid':True,'user_id':'me','corp_id':'corp'}
@@ -35,6 +39,65 @@ class Onboarding(unittest.TestCase):
         with patch.object(onboarding,'dws_exe',side_effect=FileNotFoundError),patch.object(onboarding.connector_settings,'discover',return_value={'installed':False}):
             snapshot=self.setup.snapshot()
         self.assertFalse(snapshot['initialized']);self.assertFalse(snapshot['dws_installed']);self.assertFalse(self.setup.config.exists())
+
+    def test_dws_probe_before_profile_or_approval(self):
+        self.probe.side_effect=ValueError('DWS 1.0.61 过低')
+        with patch.object(self.setup,'profiles') as profiles,patch.object(onboarding,'run_dws') as calls:
+            with self.assertRaisesRegex(ValueError,'过低'):self.setup.connect_dws()
+            self.seed()
+            with self.assertRaisesRegex(ValueError,'过低'):self.setup.initialize()
+            profiles.assert_not_called();calls.assert_not_called()
+        self.assertFalse(self.setup.config.exists())
+
+    def test_version_checks_installed_cli_not_update_banner(self):
+        from runtime_dependencies import check_dws_version
+        with patch('runtime_dependencies.subprocess.run') as run:
+            for version in ('1.0.72','1.0.100','1.1.0','2.0.0','1.0.61','1.0.71','1.0.72-beta','broken'):
+                run.return_value=subprocess.CompletedProcess([],0,('dws version v'+version+' (hash)').encode(),b'latest 1.0.99')
+                if version=='1.0.72':
+                    self.assertEqual(check_dws_version('native.exe'),version)
+                else:
+                    with self.assertRaisesRegex(ValueError,'DWS'):check_dws_version('native.exe')
+                self.assertEqual(run.call_args.args[0],['native.exe','--version'])
+            run.side_effect=subprocess.TimeoutExpired('dws',8)
+            with self.assertRaisesRegex(ValueError,'检查失败'):check_dws_version('native.exe')
+
+    def test_release_pins_tool_before_checking_path(self):
+        import runtime_dependencies as runtime
+        target=self.root/runtime.DWS_RELATIVE
+        target.parent.mkdir(parents=True);target.write_bytes(b'corrupt')
+        with patch.object(runtime,'__file__',str(self.root/'runtime_dependencies.py')), \
+                patch.object(runtime,'check_dws_version',return_value='1.0.72') as probe, \
+                patch.object(runtime,'extract_dws') as download:
+            self.assertEqual(runtime.dws_executable(),str(target))
+            with self.assertRaisesRegex(ValueError,'校验失败'):runtime.sync_dws()
+            probe.assert_not_called()
+            with patch.object(runtime,'verified_dws',return_value=True):
+                self.assertEqual(runtime.sync_dws(),'1.0.72')
+            probe.assert_called_once_with(target)
+            download.assert_not_called()
+
+    def test_source_sync_checks_before_replacing_or_running(self):
+        import runtime_dependencies as runtime
+        target=self.root/'cache'/'dws.exe'
+        old=self.root/'old.exe';old.write_bytes(b'old')
+        def candidate(folder):
+            path=folder/'dws.exe';path.write_bytes(b'new')
+            return path
+        with patch.object(runtime,'__file__',str(self.root/'runtime_dependencies.py')), \
+                patch.object(runtime,'cached_dws',return_value=target), \
+                patch.object(runtime,'dws_executable',side_effect=lambda:str(target if target.exists() else old)), \
+                patch.object(runtime,'extract_dws',side_effect=candidate) as fetch, \
+                patch.object(runtime,'check_dws_version',return_value='1.0.72') as probe, \
+                patch.object(runtime,'verified_dws',return_value=False) as verify:
+            with self.assertRaisesRegex(ValueError,'校验失败'):runtime.sync_dws()
+            probe.assert_not_called();self.assertFalse(target.exists())
+            verify.side_effect=lambda p:Path(p).read_bytes()==b'new'
+            self.assertEqual(runtime.sync_dws(),'1.0.72')
+            self.assertEqual(target.read_bytes(),b'new')
+            self.assertEqual(old.read_bytes(),b'old')
+            self.assertEqual(runtime.sync_dws(),'1.0.72')
+            self.assertEqual(fetch.call_count,2)
 
     def test_missing_dws_skill_has_portable_schema_based_instructions(self):
         with patch.dict(read_mcp.SKILLS,{'dingtalk-chat':self.root/'not-installed'}):

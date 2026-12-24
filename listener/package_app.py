@@ -10,17 +10,18 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
-VERSION = '0.3.88'
+VERSION = '0.3.94'
 EXTENSIONS = {'.py', '.cs', '.xaml', '.ps1', '.bat', '.ico'}
 BUILDER_FILES = ('SKILL.md', 'assets/profile.example.json', 'assets/communication-principles.md',
     'references/discovery-and-profile.md', 'references/three-module-profile.md',
     'scripts/build_skill.py', 'scripts/discover.py', 'scripts/grounding.py', 'scripts/revise_profile.py')
 DEPENDENCIES = {
     'required': {'windows': '64-bit Windows with Windows PowerShell and .NET WPF',
+                 'webview2': 'Microsoft Edge WebView2 Runtime x64 for the workbench',
                  'python': 'Python >= 3.11; Codex bundled Python or PATH',
                  'codex': 'Installed native Codex CLI and the new user account login',
-                 'dws': 'Official dingtalk-workspace-cli; initialized with the new user account'},
-    'installation': {'node_npm': 'Required for automatic DWS installation when DWS is absent'},
+                 'dws': 'Official DWS 1.0.72 windows/amd64; own account login'},
+    'installation': {'dws': 'Full Windows package includes DWS 1.0.72. Source installs fetch the verified upstream release if needed.'},
     'optional': {'dws_reader': 'Local pinned TwinDwsReader for DWS 1.0.72 windows/amd64, otherwise official CLI',
                  'codex_app_tools': 'Desktop task coordination only; installed Codex App Tools and Node',
                  'business_skills': 'Independent skills, accounts and authorization; excluded from this package',
@@ -29,9 +30,10 @@ DEPENDENCIES = {
                 'dingtalk_read_guidance': 'Built-in schema-based fallback; no host-installed Skill required'},
     'python_packages': []}
 START_TEXT = (
-    '这是 Windows 数字分身应用包，包含独立工作台 EXE 和源码，不包含 Codex、Python、Node 或登录凭证。\n'
+    '这是 Windows 数字分身应用包，包含独立工作台 EXE 和源码，不包含 Codex、Python 或登录凭证。\n'
+    '工作台需要 Microsoft Edge WebView2 Runtime（x64）。\n'
     '先安装并登录自己的 Codex，准备 Python 3.11+（可复用 Codex 自带运行时）。\n'
-    '缺少 DWS 时需 Node/npm；首次向导会安装官方 DWS，并由你登录自己的钉钉。\n'
+    'Windows 正式包自带官方 DWS 1.0.72，首次向导会核验版本，请登录自己的钉钉。\n'
     '解压整个文件夹，双击根目录的「数字分身.exe」，按向导连接并完成初始化。\n'
     '可以为此 EXE 创建桌面快捷方式；不要只移动 EXE，运行文件需保留在同一文件夹。\n'
     '通用分身构建 Skill 已随包提供，无须从原开发者的 Codex 目录补文件。\n'
@@ -44,7 +46,7 @@ def sources(root=ROOT):
     return sorted(p for p in root.iterdir() if p.is_file() and not p.is_symlink() and
         (p.suffix in EXTENSIONS and not p.name.startswith(('test_', 'verify_'))
          or p.name in {'test_onboarding.py', 'test_information_access.py'}
-         or p.name in {'desktop-session-config.example.toml','answer.schema.json','decision.schema.json'}))
+         or p.name in {'desktop-session-config.example.toml','workbench.html','answer.schema.json','decision.schema.json'}))
 
 
 def fingerprint(root=ROOT):
@@ -57,6 +59,8 @@ def fingerprint(root=ROOT):
 def entries(root):
     root = Path(root)
     result = {'listener/' + p.name: p for p in sources(root)}
+    for name in ("Microsoft.Web.WebView2.Core.dll","WebView2Loader.dll","LICENSE.txt"):
+        result["listener/webview2/"+name] = root/"webview2"/name
     project = root.parent
     reader = root/'dws_reader'
     if reader.is_dir() and not reader.is_symlink():
@@ -98,6 +102,13 @@ def build(destination, root=ROOT, provenance=None, native=False):
                         str(root / 'build-workbench.ps1'), '-Force'], cwd=root,
                        stdin=subprocess.DEVNULL, capture_output=True, timeout=90, check=True,
                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        from runtime_dependencies import DWS_RELATIVE, dws_executable, sync_dws
+        from dws_resident import VENDOR
+        sync_dws()
+        binary = Path(dws_executable()).read_bytes()
+        if hashlib.sha256(binary).hexdigest() != VENDOR:
+            raise ValueError('DWS 文件版本与预期不符，停止制包。')
+        contents['listener/' + DWS_RELATIVE.as_posix()] = binary
         contents['数字分身.exe'] = (root.parent / '数字分身.exe').read_bytes()
         contents['listener/bin/TwinWorkbench.exe'] = (root / 'bin/TwinWorkbench.exe').read_bytes()
     contents['开始使用.txt'] = START_TEXT.encode('utf8')

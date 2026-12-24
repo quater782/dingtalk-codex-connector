@@ -1944,6 +1944,17 @@ class Supervisor:
             if not listener_lifecycle.accept_start(self.store.folder,
                     self.cfg.get('start_stop_token', 'absent'), self.cfg.get('automatic_start', False)):
                 return
+            # Verify an existing installation before starting any consumers or recovering jobs.
+            from runtime_dependencies import sync_dws
+            try:
+                self.status.update(detail='正在核对并同步 DWS 1.0.72')
+                self.snapshot()
+                self.status['dws_version']=sync_dws()
+                if self.stop.is_set() or self.stop_file.exists():return
+                self.status.update(detail='建立白名单私聊与 @我订阅')
+            except (ValueError, FileNotFoundError) as exc:
+                self.status['dws_problem']=str(exc)
+                raise
             # Recovery happens only after acquiring the single-owner mutex.
             with self.store.lock,self.store.db:
                 if ReplyControl(self.store.folder).snapshot()['paused']:

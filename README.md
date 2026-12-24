@@ -4,16 +4,20 @@ Windows 工作台将钉钉会话交给本机 Codex，处理身份、授权、暂
 
 ## 从源码安装
 
-需要 Windows、Git、Windows PowerShell、.NET Framework 和 Python 3.11 或以上。克隆后在仓库根目录用 PowerShell 运行以下命令。构建读取当前 Git 提交，需要已提交的源文件。
+需要 64 位 Windows、Git、Windows PowerShell、.NET Framework、Microsoft Edge WebView2 Runtime（x64）和 Python 3.11 或以上。克隆后在仓库根目录用 PowerShell 运行以下命令。构建读取当前 Git 提交，需要已提交的源文件。
 
 ```powershell
 python -B -X utf8 listener/package_app.py --output app.zip
 .\install.ps1
 ```
 
-从安装脚本输出目录启动「数字分身.exe」。安装脚本仅用于全新目录。再次构建请指定新的输出文件，安装时将它放在脚本旁并命名为 app.zip。首次连接需要登录 Codex 和钉钉，缺少 DWS 时向导会提示安装。连接验证涉及真实模型调用和发给本人的测试消息。默认模型必须由账号支持。
+从安装脚本输出目录启动「数字分身.exe」。安装脚本仅用于全新目录。再次构建请指定新的输出文件，安装时将它放在脚本旁并命名为 app.zip。首次连接需要登录 Codex 和钉钉，正式包自带 DWS 1.0.72，首次连接时会核验版本。连接验证涉及真实模型调用和发给本人的测试消息。默认模型必须由账号支持。
 
 源码与安装目录独立。默认安装位置为 %LOCALAPPDATA%/DigitalTwinConnectorPreview。运行记录、消息、图片和缓存通过安装目录联接写入 data，安装副本的 listener/config.json 保存本机配置。消息可包含原文及敏感内容。只分享 Git 源码，不要上传安装目录。
+
+## 消息工作台
+
+工作台和设置使用本地 WebView2 页面。会话列表优先使用经身份核实的钉钉头像，消息中区分数字分身与本人回复。窄窗自动切换单栏，点击「会话」返回列表，双击标题栏或按 F11 放大与还原。若页面无法加载，请检查 WebView2 运行时和应用文件是否完整。
 
 ## 自定义业务
 

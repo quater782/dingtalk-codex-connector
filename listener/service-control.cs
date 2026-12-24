@@ -114,11 +114,23 @@ class ListenerController {
    }else if(auth=="check_failed"){
     view.CanVerify=false;view.CanReconnect=false;view.CanReply=false;view.ReconnectText="自动恢复中…";view.Detail=S(status,"auth_detail");
    }
+   object raw;
+   if(view.CanReply&&status.TryGetValue("owner_mention_index",out raw)){
+    var index=raw as Dictionary<string,object>;
+    if(index!=null&&(S(index,"state")=="retry_wait"||S(index,"state")=="failed")&&(view.State=="监听已连接"||view.State=="收件待核验")){
+     view.State="@ 提及检查异常";
+     double epoch;
+     string next=Double.TryParse(S(index,"next_retry_at"),out epoch)&&epoch>0&&epoch<253402214400?
+      new DateTimeOffset(1970,1,1,0,0,0,TimeSpan.Zero).AddSeconds(epoch).ToLocalTime().ToString("HH:mm:ss")+" 再检查":"请检查 DWS 后重启监听";
+     view.Detail="@ 自己可能延迟，"+next+"。";
+    }
+   }
    return view;
   }
   if(starting){view.State="正在启动";view.Detail="正在启动后台并核验连接，可停止启动。";view.ButtonText="停止启动";view.CanStop=true;return view;}
   view.CanStart=true;view.ButtonText="启动监听";
-  if(error.Length>0){view.State="启动失败";view.Detail=error;}
+  if(state=="启动失败"&&S(status,"dws_problem").Length>0){view.State="请检查 DWS";view.Detail=S(status,"dws_problem");}
+  else if(error.Length>0){view.State="启动失败";view.Detail=error;}
   else if(state=="启动失败"){view.State=state;view.Detail=S(status,"detail");}
   else if(stopRequested||state=="已停止"||status.Count==0){view.State="已停止";view.Detail="点击「启动监听」继续，已保存的白名单会在启动时生效。";}
   else {view.State="连接已中断";view.Detail="后台进程已退出，可点击「启动监听」恢复。";}

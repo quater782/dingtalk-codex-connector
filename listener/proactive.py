@@ -28,7 +28,8 @@ def resolve(store,cfg,scope,ident,*,manual=True):
     source={'channel':'direct','type':'user_im_message_receive_o2o','sender':person['name'],
             'sender_open_dingtalk_id':person['open_id'],'conversation_id':cfg.get('self_test_conversation_id','') if person.get('self_test') else '',
             'message_id':'','content':''}
-    return {'key':'owner-request:'+ident,'sender':person['open_id'],'received':time.time(),'status':'owner_request','payload':json.dumps(source,ensure_ascii=False)}
+    return {'key':'owner-request:'+ident,'sender':person['open_id'],'conversation':source['conversation_id'],
+            'received':time.time(),'status':'owner_request','payload':json.dumps(source,ensure_ascii=False)}
 
 
 def resolve_task_return(store,cfg,scope,task):
@@ -69,7 +70,7 @@ def input_text(session,run_dws=None):
         return ('本人在自己的私聊请求继续处理原消息中尚未完成的请求，交付实际结果。'
             '先核对已有处理与发送记录；已完成、已提交或结果未知的操作不重复执行。\n'
             +'原消息：\n'+session.input_text(session.batch)+'\n发送锚点：'+anchor)
-    return ('本人请求向 '+target+' 主动发言并发送。\n'
+    return ('账号本人请求向 '+target+' 主动发言并发送。\n'
         +(request['text'] or '结合当前会话自然接话；需要时可以连续发送多条消息。')+'\n'
         +'发送锚点：'+anchor)
 

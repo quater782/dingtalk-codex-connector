@@ -39,10 +39,45 @@ static class WorkbenchMotion {
 class WindowExperience {
  readonly Window window;readonly string path;readonly JavaScriptSerializer json=new JavaScriptSerializer();
  public WindowExperience(Window window,string path) {
-  this.window=window;this.path=path;Restore();
+  this.window=window;this.path=path;
+  window.SourceInitialized+=delegate{
+   var source=(System.Windows.Interop.HwndSource)PresentationSource.FromVisual(window);
+   source.AddHook(WorkAreaHook);
+  };
+  Restore();
   window.Loaded+=delegate{WorkbenchMotion.BindButtons(window);FitHeight();};
   window.SizeChanged+=delegate{FitHeight();};
   window.StateChanged+=delegate{var button=window.FindName("MaxButton") as Button;if(button!=null){button.Content=window.WindowState==WindowState.Maximized?"\uE923":"\uE922";button.ToolTip=window.WindowState==WindowState.Maximized?"还原窗口":"最大化";}};
+ }
+ // WM_GETMINMAXINFO is in device pixels relative to the target monitor.
+ // Do not mix in WPF DIPs or the primary monitor's taskbar.
+ [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+ internal struct Bounds {public int Left,Top,Right,Bottom;}
+ [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+ struct MonitorInfo {public int Size;public Bounds Monitor,Work;public int Flags;}
+ [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+ internal struct Limits {public int ReservedX,ReservedY,Width,Height,X,Y,MinX,MinY,MaxX,MaxY;}
+ [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd,int flags);
+ [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="GetMonitorInfoW")] static extern bool GetMonitorInfo(IntPtr monitor,ref MonitorInfo info);
+ internal static void Maximize(ref Limits limits,Bounds monitor,Bounds work){
+  limits.X=work.Left-monitor.Left;limits.Y=work.Top-monitor.Top;
+  limits.Width=work.Right-work.Left;limits.Height=work.Bottom-work.Top;
+ }
+ IntPtr WorkAreaHook(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam,ref bool handled){
+  if(message!=0x24||lParam==IntPtr.Zero)return IntPtr.Zero;
+  var info=new MonitorInfo{Size=System.Runtime.InteropServices.Marshal.SizeOf(typeof(MonitorInfo))};
+  if(GetMonitorInfo(MonitorFromWindow(hwnd,2),ref info)&&info.Work.Right>info.Work.Left&&info.Work.Bottom>info.Work.Top){
+   var limits=(Limits)System.Runtime.InteropServices.Marshal.PtrToStructure(lParam,typeof(Limits));
+   Maximize(ref limits,info.Monitor,info.Work);
+   // This hook handles WM_GETMINMAXINFO, so WPF will not add its minimum track size.
+   var source=System.Windows.Interop.HwndSource.FromHwnd(hwnd);
+   var dpi=source==null||source.CompositionTarget==null?Matrix.Identity:source.CompositionTarget.TransformToDevice;
+   limits.MinX=Math.Min(limits.Width,(int)Math.Ceiling(window.MinWidth*dpi.M11));
+   limits.MinY=Math.Min(limits.Height,(int)Math.Ceiling(window.MinHeight*dpi.M22));
+   System.Runtime.InteropServices.Marshal.StructureToPtr(limits,lParam,false);
+   handled=true;
+  }
+  return IntPtr.Zero;
  }
  void FitHeight() { FitContent(window,window.ActualHeight); }
  public static void FitContent(Window window,double height) {

@@ -1,3 +1,8 @@
+#if WEBVIEW
+using Microsoft.Web.WebView2.Core;
+using System.Threading.Tasks;
+using System.Runtime.InteropServices;
+#endif
 using System;
 using System.IO;
 using System.Linq;
@@ -22,18 +27,13 @@ public class MessageView {
  public string Summary {get;set;} public string Reason {get;set;} public int Pending {get;set;} public int Active {get;set;}
  public string Channel {get;set;} public string ContextLabel {get;set;} public string Decision {get;set;}
  public string ChannelLabel {get{return Channel=="group"?"群聊":"私聊";}}
- public string Initial {get{
-  if(String.IsNullOrEmpty(Sender))return "信";
-  var initials=new System.Globalization.StringInfo(Sender);
-  return initials.SubstringByTextElements(0,Math.Min(initials.LengthInTextElements,Channel=="group"?2:1));
- }}
+ public string Initial {get{return Channel=="group"?"\uE716":"\uE77B";}}
  public bool NeedsAttention {get{return Pending>0||Approvals.Count>0||Decision=="send_unknown";}}
  public bool IsWorking {get;set;}
  public bool Taken;
- public string AvatarBackground {get{return Channel=="group"?"#515157":"#D8D8DE";}}
- public string AvatarForeground {get{return Channel=="group"?"#FFFFFF":"#313135";}}
- public string DisplayStatusColor {get{return NeedsAttention?"#FFFFFF":IsWorking?"#242428":"#616167";}}
- public string StatusBackground {get{return NeedsAttention?"#2E2E32":IsWorking?"#DFDFE3":"#F3F3F5";}}
+ public Brush Photo;
+ public Brush AvatarBrush {get{return Photo??TwinWorkbench.B("#E1E7F0");}}
+ public string DisplayStatusColor {get{return NeedsAttention?"#93410C":IsWorking?"#0668CF":"#58667C";}}
  public bool ShowStatus {get{return NeedsAttention||IsWorking||StatusLabel=="人工接管中"||Decision=="draft_ready"||Decision=="sending";}}
  public string Description {get{return Sender+" · "+ChannelLabel+" · "+ActivityLabel+" · "+TimeLabel;}}
  public override string ToString(){return Description;}
@@ -46,31 +46,39 @@ public class MessageView {
 // A virtualized row has a fixed extent. Bind once per recycled container,
 // avoiding a binding, style trigger and converter for every label.
 public sealed class InboxRow : DockPanel {
- readonly TextBlock name=Label(13,true),preview=Label(12,false),time=Label(11,false),state=Label(11,false),initial=Label(12,true);
- readonly Border avatar=new Border{Width=32,Height=32,Margin=new Thickness(0,0,10,0)};
- readonly Border badge=new Border{MaxWidth=83,CornerRadius=new CornerRadius(5),Padding=new Thickness(5,1,5,1),VerticalAlignment=VerticalAlignment.Center};
+ readonly TextBlock name=Label(15,true),preview=Label(13,false),time=Label(12,false),state=Label(13,false),initial=Label(17,true);
+ readonly Border avatar=new Border{Width=46,Height=46,Margin=new Thickness(0,0,13,0)};
+ readonly Border badge=new Border{MaxWidth=88,Margin=new Thickness(0,0,6,0),VerticalAlignment=VerticalAlignment.Center};
  static TextBlock Label(double size,bool bold) {
   return new TextBlock{FontSize=size,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,
-   Foreground=TwinWorkbench.B(bold?"#222326":"#616268"),VerticalAlignment=VerticalAlignment.Center,
+   Foreground=TwinWorkbench.B(bold?"#212329":"#626B78"),VerticalAlignment=VerticalAlignment.Center,
    TextWrapping=TextWrapping.NoWrap,TextTrimming=TextTrimming.CharacterEllipsis};
  }
  public InboxRow(){
-  Height=58;Margin=new Thickness(10,1,9,1);
+  Height=70;Margin=new Thickness(19,1,13,1);
+  foreach(var text in new[]{name,preview,time,state}){
+   var style=new Style(typeof(TextBlock));
+   style.Setters.Add(new Setter(TextBlock.ForegroundProperty,text==state?(object)new System.Windows.Data.Binding("Tag"){RelativeSource=System.Windows.Data.RelativeSource.Self}:text==name?TwinWorkbench.B("#171719"):TwinWorkbench.B("#5B5B61")));
+   var active=new DataTrigger{Binding=new System.Windows.Data.Binding("IsSelected"){RelativeSource=new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor,typeof(ListBoxItem),1)},Value=true};
+   active.Setters.Add(new Setter(TextBlock.ForegroundProperty,Brushes.White));style.Triggers.Add(active);
+   text.ClearValue(TextBlock.ForegroundProperty);text.Style=style;
+  }
   initial.HorizontalAlignment=HorizontalAlignment.Center;avatar.Child=initial;Children.Add(avatar);
   var body=new StackPanel{VerticalAlignment=VerticalAlignment.Center};Children.Add(body);
   var top=new DockPanel();body.Children.Add(top);
   time.MaxWidth=62;time.Margin=new Thickness(8,0,0,0);SetDock(time,Dock.Right);top.Children.Add(time);
-  badge.Child=state;SetDock(badge,Dock.Right);top.Children.Add(badge);
-  name.Margin=new Thickness(0,0,5,0);top.Children.Add(name);
-  preview.Margin=new Thickness(0,4,0,0);body.Children.Add(preview);
+  top.Children.Add(name);
+  var bottom=new DockPanel{Margin=new Thickness(0,5,0,0)};body.Children.Add(bottom);
+  badge.Child=state;bottom.Children.Add(badge);bottom.Children.Add(preview);
   DataContextChanged+=delegate(object sender,DependencyPropertyChangedEventArgs e){
    var row=e.NewValue as MessageView;if(row==null)return;
    name.Text=row.Sender;time.Text=row.TimeLabel;preview.Text=row.Preview;
-   initial.Text=row.Initial;initial.Foreground=TwinWorkbench.B(row.AvatarForeground);
-   avatar.CornerRadius=new CornerRadius(row.Channel=="group"?10:16);
-   avatar.Background=TwinWorkbench.B(row.AvatarBackground);
-   state.Text=row.ActivityLabel;state.Foreground=TwinWorkbench.B(row.DisplayStatusColor);
-   badge.Background=TwinWorkbench.B(row.StatusBackground);
+   initial.Text=row.Photo==null?row.Initial:"";initial.FontFamily=new FontFamily("Segoe MDL2 Assets");initial.Foreground=TwinWorkbench.B("#68768B");
+   avatar.CornerRadius=new CornerRadius(24);
+   avatar.Background=row.AvatarBrush;
+   state.Text=row.ActivityLabel;
+   state.SetValue(FrameworkElement.TagProperty,TwinWorkbench.B(row.DisplayStatusColor));
+   initial.FontSize=row.Channel=="group"?14:17;
    badge.Visibility=row.ShowStatus?Visibility.Visible:Visibility.Collapsed;
    ToolTip=row.Description;
   };
@@ -78,7 +86,7 @@ public sealed class InboxRow : DockPanel {
 }
 class PendingAction {public string Person;public string Text;public string Action;public string ItemId;}
 
-public class TwinWorkbench {
+public partial class TwinWorkbench {
  static string Root=Path.GetFullPath(Directory.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"listener"))?Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"listener"):Path.Combine(AppDomain.CurrentDomain.BaseDirectory,".."));
  static string Runtime=Path.Combine(Root,"runtime");
  static bool Preview=false;
@@ -102,8 +110,9 @@ public class TwinWorkbench {
    }catch(Exception ex){File.AppendAllText(Path.Combine(Runtime,"workbench-open.error.log"),DateTimeOffset.Now.ToString("o")+" "+ex.Message+Environment.NewLine);}
   }
  }
- public static int RunScript(string root,string notice,string receipt) {Root=Path.GetFullPath(root);Runtime=Path.Combine(Root,"runtime");StartupReceipt=receipt??"";return Main(String.IsNullOrEmpty(notice)?new string[0]:new[]{"--notice",notice});}
+
  public static void ValidateScript(string root) {
+  WorkbenchMotion.Suppress=true;
   // Compilation/CI path only: no window activation or desktop input.
   // Exercise decision handlers with detached controls and a temporary runtime.
   Root=Path.GetFullPath(root);Runtime=Path.Combine(Root,"runtime");
@@ -160,7 +169,18 @@ public class TwinWorkbench {
     if(host.InDetail()||list.Items.Count!=2||host.Find<StackPanel>("Timeline").Children.Count!=0)throw new Exception("Opening the stream should not draw history");
     host.OpenDetail(false);
     if(!host.InDetail()||host.Find<StackPanel>("Timeline").Children.Count!=1)throw new Exception("Message detail unavailable");
+    if(!host.delegateMode)throw new Exception("New conversations must default to the twin");
+    host.Find<ComboBox>("SendMode").SelectedIndex=0;
     host.Find<TextBox>("ReplyInput").Text="草稿";
+    host.HandleShortcut(Key.D2,ModifierKeys.Control);
+    if(host.Find<Grid>("Workspace").Visibility!=Visibility.Collapsed||host.Find<Grid>("BoardMenu").Visibility!=Visibility.Visible)throw new Exception("Board navigation failed");
+    host.SelectBoardTab(3);
+    if(!host.Find<Expander>("CompletedToggle").IsExpanded||host.Find<StackPanel>("OwnerTodoItems").Visibility==Visibility.Visible)throw new Exception("Completed filter failed");
+    host.SelectBoardTab(0);
+    host.SelectNavigation("SettingsButton","SettingsPanel");
+    if(host.Find<Grid>("SettingsMenu").Visibility!=Visibility.Visible||host.Find<Grid>("BoardMenu").Visibility!=Visibility.Collapsed)throw new Exception("Settings navigation failed");
+    host.HandleShortcut(Key.D1,ModifierKeys.Control);
+    if(!host.InDetail()||host.Find<TextBox>("ReplyInput").Text!="草稿")throw new Exception("Navigation lost draft");
     host.LayoutInbox(1280);
     if(host.Find<Grid>("Workspace").Visibility!=Visibility.Visible)throw new Exception("Reading list missing");
     list.SelectedIndex=1;
@@ -176,7 +196,7 @@ public class TwinWorkbench {
     var editor=host.Find<TextBox>("ReplyInput");
     if(editor.Text!=""||host.Find<Button>("SendButton").Visibility!=Visibility.Collapsed)throw new Exception("Manual draft leaked into intent");
     editor.Text="代发意图";list.SelectedIndex=1;
-    if(editor.Text!=""||mode.SelectedIndex!=0)throw new Exception("Intent leaked into another conversation");
+    if(editor.Text!=""||mode.SelectedIndex!=1)throw new Exception("Intent leaked into another conversation");
     list.SelectedIndex=0;
     if(editor.Text!="代发意图"||mode.SelectedIndex!=1)throw new Exception("Intent not restored");
     mode.SelectedIndex=0;
@@ -197,6 +217,17 @@ public class TwinWorkbench {
    var setup=new OnboardingWindow(Path.Combine(Root,"verification","empty-install"),w).Build();
    if(setup.Title!="初始化你的数字分身")throw new Exception("Fresh setup controls missing");
    setup.Close();
+   var limits=new WindowExperience.Limits{MinX=900,MinY=620};
+   WindowExperience.Maximize(ref limits,new WindowExperience.Bounds{Right=1920,Bottom=1200},new WindowExperience.Bounds{Right=1920,Bottom=1128});
+   if(limits.Width!=1920||limits.Height!=1128||limits.Y!=0||limits.MinX!=900)throw new Exception("Taskbar overlaps content");
+   WindowExperience.Maximize(ref limits,new WindowExperience.Bounds{Left=-2560,Top=-200,Bottom=1240},new WindowExperience.Bounds{Left=-2480,Top=-160,Bottom=1240});
+   if(limits.X!=80||limits.Y!=40||limits.Width!=2480||limits.Height!=1400)throw new Exception("Wrong secondary monitor offset");
+   var status=new Dictionary<string,object>{{"state","监听已连接"},{"heartbeat",DateTimeOffset.Now.ToString("o")},{"owner_mention_index",new Dictionary<string,object>{{"state","retry_wait"},{"next_retry_at",1900000000}}}};
+   var health=ListenerController.Evaluate(status,true,false,false,"",DateTimeOffset.Now);
+   if(!health.CanReply||!health.Detail.Contains("再检查")||health.State=="监听已连接")throw new Exception("Mention failure hidden");
+   status["state"]="启动失败";status["dws_problem"]="DWS 1.0.61 过低";
+   health=ListenerController.Evaluate(status,false,false,false,"generic exit",DateTimeOffset.Now);
+   if(!health.CanStart||!health.Detail.Contains("1.0.61"))throw new Exception("Version error hidden");
    ValidateReplyPolicyEditor(host);
    AllowlistWindow.ValidateMentionOption(Root,w);
   } finally {w.Close();}
@@ -227,92 +258,24 @@ public class TwinWorkbench {
   } finally {Root=original;}
  }
  static JavaScriptSerializer Json=new JavaScriptSerializer {MaxJsonLength=8000000};
- public static void RenderOffline(string root,string output) {
-  // File-only rendering: detached content, synthetic examples, no HWND, tray,
-  // controller, input automation, network, or business-state reads/writes.
-  Root=Path.GetFullPath(root);Preview=true;WorkbenchMotion.Suppress=true;Directory.CreateDirectory(output);
-  var w=LoadWindow();var host=new TwinWorkbench{window=w};host.BindPanels();
-  var row=new MessageView{Key="fixture",Sender="示例用户甲",Channel="direct",Preview="好，确认后把结论补到原来的记录里。",TimeLabel="10:42",StatusLabel="已回复",Decision="sent"};
-  row.Timeline.Add(new Dictionary<string,object>{{"direction","in"},{"label","示例用户甲 · 10:40"},{"text","周会材料已经整理好了。帮我确认一下，还有哪些事项需要跟进？"}});
-  row.Timeline.Add(new Dictionary<string,object>{{"direction","out"},{"label","分身 · 10:41"},{"text","材料已整理。还有两项需要确认：\n\n• 项目验收时间，等负责人回复后补齐。\n• 本周新增需求，周会时一起确认优先级。\n\n我会保留跟进记录。"}});
-  row.Timeline.Add(new Dictionary<string,object>{{"direction","in"},{"label","示例用户甲 · 10:42"},{"text","好，确认后把结论补到原来的记录里。"}});
-  host.messages.Add(row);host.messages.Add(new MessageView{Sender="示例群组甲",Channel="group",Preview="本周的需求范围需要你确认。",TimeLabel="10:28",Pending=1,StatusLabel="1 项待确认"});
-  host.messages.Add(new MessageView{Sender="示例用户乙",Channel="direct",Preview="收到，我下午补齐测试结果。",TimeLabel="09:56",StatusLabel="已回复"});
-  host.messages.Add(new MessageView{Sender="示例群组乙",Channel="group",Preview="设计评审定在明天下午。",TimeLabel="昨天",StatusLabel="已处理"});
-  host.BoardCount(2);
-  foreach(string button in new[]{"StopConversationButton","ProactiveButton","ReconnectButton","ServiceButton"})host.Find<Button>(button).IsEnabled=true;
-  host.Find<Button>("PauseAiButton").ToolTip="暂停回复";
-  host.Find<Button>("PendingFilter").Content="需要我  1";
-  host.Find<Button>("ActiveFilter").Content="处理中  1";host.messages[2].IsWorking=true;
-  host.Find<Button>("ServiceButton").Foreground=B("#AC3732");
-  host.Find<ListBox>("MessageList").ItemsSource=host.messages;host.Find<ListBox>("MessageList").SelectedIndex=0;
-  host.Text("PersonText",row.Sender);host.Text("PersonInitial","示");host.Text("MetaText","钉钉 · 私聊");host.Text("ContactCount","4 个会话");
-  host.Text("StateText","监听已连接");host.Text("ModeText","自动回复");host.Text("ReceiveText","已连接钉钉 · 最近收件 10:42");host.Text("ActionHint","");
-  host.Text("HeartbeatText","离线示例");host.Text("ModelText","Astra · xhigh");host.Find<Button>("ServiceButton").Content="停止监听";
-  host.Find<System.Windows.Shapes.Ellipse>("StateDot").Fill=B("#248457");host.Find<ComboBox>("ReplyTarget").Items.Add(new ReplyTarget{Label="示例用户甲：确认后把结论补到原来的记录里。"});host.Find<ComboBox>("ReplyTarget").SelectedIndex=0;
-  host.StyleFilters();host.InitMode();host.Find<TextBlock>("ListEmpty").Visibility=Visibility.Collapsed;
-  host.Find<Border>("ConversationStateBadge").Visibility=Visibility.Visible;host.Text("ConversationStateText","已回复");host.RenderTimeline(row,false);host.SelectNavigation("ChatsButton","Workspace");
-  var content=(FrameworkElement)w.Content;content.Resources=w.Resources;
-  content.SetValue(System.Windows.Documents.TextElement.FontFamilyProperty,w.FontFamily);content.SetValue(System.Windows.Documents.TextElement.FontSizeProperty,w.FontSize);content.SetValue(System.Windows.Documents.TextElement.ForegroundProperty,w.Foreground);
-  content.UseLayoutRounding=true;content.SnapsToDevicePixels=true;TextOptions.SetTextFormattingMode(content,TextFormattingMode.Display);w.Content=null;
-  Action<string,int,int> render=(name,width,height)=>{
-   WindowExperience.FitContent(w,height);host.LayoutInbox(width);
-   content.Measure(new Size(width,height));content.Arrange(new Rect(0,0,width,height));content.UpdateLayout();
-   var scroll=host.Find<ScrollViewer>("TimelineScroll");scroll.ScrollToEnd();content.UpdateLayout();
-   if(host.InDetail()&&scroll.ActualHeight<86)throw new Exception("Timeline clipped: "+name);
-   var bitmap=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);bitmap.Render(content);
-   var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using(var stream=File.Create(Path.Combine(output,name+".png")))encoder.Save(stream);
-   foreach(string control in new[]{"ServiceButton","PauseAiButton","SendButton","ProactiveButton","ReplyInput","SearchBox"}){
-    if(control=="ServiceButton"&&host.Find<StackPanel>("Health").Visibility!=Visibility.Visible)continue;
-    if(control=="SearchBox"&&host.Find<Grid>("Workspace").Visibility!=Visibility.Visible)continue;
-    if((control=="SendButton"||control=="ProactiveButton")&&host.Find<Button>(control).Visibility!=Visibility.Visible)continue;
-    if((control=="ReplyInput"||control=="SendButton"||control=="ProactiveButton")&&(!host.InDetail()||host.Find<Border>("Composer").Visibility!=Visibility.Visible))continue;
-    var element=host.Find<FrameworkElement>(control);
-    if(element.ActualWidth<1||element.ActualHeight<1)throw new Exception("Missing layout for "+control);
-    var point=element.TranslatePoint(new Point(),content);
-    if(point.X<0||point.Y<0||point.X+element.ActualWidth>width+1||point.Y+element.ActualHeight>height+1)throw new Exception("Control outside canvas: "+name+" / "+control);
-   }
-  };
-  host.SelectNavigation("ChatsButton","ConversationPane");render("home",1120,760);render("home-small",900,620);
-  // Hit-test the shared toolbar without activating a desktop window.
-  var takeover=host.Find<Button>("StopConversationButton");
-  Point middle=takeover.TranslatePoint(new Point(takeover.ActualWidth/2,takeover.ActualHeight/2),content);
-  // Detached controls have no presentation source for InputHitTest.
-  var hit=VisualTreeHelper.HitTest(content,middle);
-  if(hit==null||!(hit.VisualHit==takeover||takeover.IsAncestorOf(hit.VisualHit))||!System.Windows.Shell.WindowChrome.GetIsHitTestVisibleInChrome(takeover))
-   throw new Exception("Conversation action obscured by caption");
-  var editor=host.Find<TextBox>("ReplyInput");
-  double emptyHeight=editor.ActualHeight;
-  editor.Text="确认一下这两项安排。\n周五上午评审材料。\n下周一同步结果。";
-  render("multiline",900,620);
-  if(editor.ActualHeight<=emptyHeight||editor.ActualHeight>editor.MaxHeight)throw new Exception("Composer did not grow with draft");
-  editor.Clear();
-  host.delegated.Add(host.selectedKey);host.LoadComposer();
-  render("delegate",900,620);
-  host.delegated.Clear();host.LoadComposer();
-  host.SetHealth(true);host.Text("StateText","本人私聊延迟");host.Text("ReceiveText","监听已连接 · 10:43:12 再检查");host.Find<System.Windows.Shapes.Ellipse>("StateDot").Fill=B("#B87212");render("delayed",900,620);
-  host.SetHealth(false);host.Text("StateText","监听已连接");host.Text("ReceiveText","已连接钉钉 · 最近收件 10:42");host.Find<System.Windows.Shapes.Ellipse>("StateDot").Fill=B("#248457");
-  host.SelectNavigation("ChatsButton","ConversationPane");
-  render("conversation",1280,840);render("split-min",1110,620);render("compact",1000,650);
-  host.Find<Grid>("OwnerBoard").Visibility=Visibility.Visible;
-  host.SelectNavigation("OwnerBoardButton","OwnerBoard");
-  host.ownerItems.Add(new Dictionary<string,object>{{"status","todo"},{"title","确认验收时间"},{"question","周五上午可以安排评审吗？"},{"source_name","示例群组甲"}});
-  host.ownerItems.Add(new Dictionary<string,object>{{"status","in_progress"},{"title","补齐测试记录"},{"question","收齐两个版本的执行结果后更新周报。"},{"source_name","示例用户乙"}});
-  host.RenderOwnerBoard();render("board",1280,840);render("board-small",1000,650);
-  host.Find<Grid>("OwnerBoard").Visibility=Visibility.Collapsed;
-  host.Find<Grid>("SettingsPanel").Visibility=Visibility.Visible;
-  host.Find<TextBox>("CommunicationPrompt").IsEnabled=true;host.Find<TextBox>("CommunicationPrompt").Text="先给出结论，再说明需要对方确认的事项。\n\n遇到尚未核实的信息，说明缺少什么、下一步怎么查。";
-  host.Find<Button>("ReplyPolicySave").IsEnabled=true;host.Text("SettingsSummary","Codex · 已连接");host.Text("ReplyPolicyHint","当前设置已保存");host.Find<CheckBox>("ReplyPolicyEnabled").IsEnabled=true;host.Find<CheckBox>("ReplyPolicyEnabled").IsChecked=true;
-  host.Find<TextBox>("ReplyPolicyPrompt").IsEnabled=true;host.Find<TextBox>("ReplyPolicyPrompt").Text="回答工作范围内的问题。涉及私人资料时，先核对对方的访问权限。\n\n需要我决定的事项，整理清楚后交给我确认。";
-  host.SelectNavigation("SettingsButton","SettingsPanel");render("settings",1280,840);render("settings-small",1000,650);
-  host.Find<Grid>("SettingsPanel").Visibility=Visibility.Collapsed;host.Find<Grid>("Workspace").Visibility=Visibility.Visible;
-  host.SelectNavigation("ChatsButton","ConversationPane");row.Approvals.Add(new Dictionary<string,object>{{"id","offline-only"},{"method","item/commandExecution/requestApproval"},{"turn_id","fixture"},{"reason","更新项目记录前，需要确认这次操作的范围。"},{"command","更新已选项目的跟进记录"}});host.RenderApprovals(row);render("approval-folded",1000,650);host.Find<Expander>("ApprovalToggle").IsExpanded=true;render("approval",1280,840);render("approval-small",900,620);
-  host.RenderApprovals(null);host.RenderTimeline(null,false);host.Find<ListBox>("MessageList").SelectedIndex=-1;
-  host.Find<Border>("ConversationStateBadge").Visibility=Visibility.Collapsed;host.Find<ComboBox>("ReplyTarget").Items.Clear();
-  host.Text("PersonText","选择一个会话");host.Text("PersonInitial","信");host.Text("MetaText","查看来信，或处理需要你决定的事项");
-  foreach(string button in new[]{"StopConversationButton","ProactiveButton","DoneButton","SendButton"})host.Find<Button>(button).IsEnabled=false;
-  render("empty",1280,840);
-  w.Close();
+ static void SeedExample(TwinWorkbench host){
+  var row=new MessageView{Key="fixture",Sender="陈晓",Channel="direct",Preview="收到，那就周五见。",TimeLabel="10:42",StatusLabel="已回复",Decision="sent"};
+  string[] lines={"周五的评审，时间定了吗？","定在周五上午十点，还是上次的会议室。","好，材料还有哪里要补充？","补上测试结果和验收时间就可以了。","收到，那就周五见。"};
+  for(int i=0;i<lines.Length;i++){
+   bool outbound=i%2!=0;
+   row.Timeline.Add(new Dictionary<string,object>{{"direction",outbound?"out":"in"},{"label",(outbound?"分身":"陈晓")+" · "+DateTime.Now.ToString("MM-dd")+" 10:"+(38+i)+" · 私聊"+(outbound?" · 已发送":"")},{"text",lines[i]}});
+  }
+  host.messages.Add(row);
+  host.messages.Add(new MessageView{Key="p",Sender="产品协作群",Channel="group",Preview="本周的需求范围需要确认",TimeLabel="10:28",Pending=1});
+  host.messages.Add(new MessageView{Key="s",Sender="沈清",Channel="direct",Preview="文档已经更新了",TimeLabel="09:56"});
+  host.messages.Add(new MessageView{Key="d",Sender="设计评审",Channel="group",Preview="我把新版放在群里了",TimeLabel="昨天"});
+  host.messages.Add(new MessageView{Key="c",Sender="程远",Channel="direct",Preview="好，辛苦了",TimeLabel="昨天"});
+  host.messages.Add(new MessageView{Key="l",Sender="林言",Channel="direct",Preview="收到",TimeLabel="昨天"});
+  host.messages.Add(new MessageView{Key="g",Sender="研发组",Channel="group",Preview="明天见",TimeLabel="昨天"});
+  host.messages.Add(new MessageView{Key="z",Sender="周宁",Channel="direct",Preview="谢谢",TimeLabel="昨天"});
+  host.pinned.AddRange(new[]{"l","g","z"});
+  host.BoardCount(0);
+  foreach(var m in host.messages)if(m.Decision==null)m.Decision="";
  }
  static string S(Dictionary<string,object> d,string k,string fallback="") {return d.ContainsKey(k)&&d[k]!=null?Convert.ToString(d[k]):fallback;}
  static Dictionary<string,object> D(object d) {return d as Dictionary<string,object> ?? new Dictionary<string,object>();}
@@ -328,6 +291,7 @@ public class TwinWorkbench {
   return brush;
  }
  static Window LoadWindow() {using(var stream=File.OpenRead(Path.Combine(Root,"workbench.xaml"))){var window=(Window)XamlReader.Load(stream);window.Icon=BitmapFrame.Create(new Uri(Path.Combine(Root,"twin.ico")));
+  TwinSettingsUi.UseTheme(window.Resources);
   ((ListBox)window.FindName("MessageList")).ItemTemplate=new DataTemplate{VisualTree=new FrameworkElementFactory(typeof(InboxRow))};
   return window;}}
  Window window; Window imagePreview; Forms.NotifyIcon tray; DispatcherTimer timer; bool exit; bool pendingOnly=false,activeOnly=false,fromBoard=false; bool updating;
@@ -350,6 +314,9 @@ public class TwinWorkbench {
  void Show() {window.Show();if(window.WindowState==WindowState.Minimized)window.WindowState=WindowState.Normal;window.Activate();Refresh(true);}
  void BindWindowControls() {
   window.SizeChanged+=delegate(object sender,SizeChangedEventArgs e){if(e.WidthChanged)LayoutInbox(e.NewSize.Width);};
+#if WEBVIEW
+  if(!Preview){window.MinWidth=360;window.MinHeight=360;}
+#endif
   windowExperience=new WindowExperience(window,Path.Combine(Runtime,"window-layout.json"));
   // WindowChrome supplies native caption dragging, double-click, snapping and edge resize.
   Find<Button>("HideButton").Click+=delegate{window.WindowState=WindowState.Minimized;};
@@ -361,15 +328,17 @@ public class TwinWorkbench {
  }
  bool HandleShortcut(Key key,ModifierKeys modifiers) {
   if(modifiers==ModifierKeys.Control){
-   if(key==Key.D1){ShowOwnerBoard(false);return true;}
+   if(key==Key.D1){ResumeConversation();return true;}
    if(key==Key.D2){ShowOwnerBoard(true);return true;}
    if(key==Key.D3){if(Find<Grid>("SettingsPanel").Visibility!=Visibility.Visible)ShowSettings(true);return true;}
   }
   var search=Find<TextBox>("SearchBox");
   if(key==Key.Escape&&modifiers==ModifierKeys.None&&search.IsKeyboardFocusWithin&&search.Text.Length>0){search.Clear();return true;}
   if(modifiers==(ModifierKeys.Control|ModifierKeys.Shift)&&key==Key.P){SetAiPaused(true);return true;}
+  if(key==Key.Escape&&modifiers==ModifierKeys.None&&Find<Grid>("SettingsPanel").Visibility==Visibility.Visible&&pageIndex>0){NavigateSettings(history[pageIndex-1],-1);return true;}
   if(key==Key.Escape&&modifiers==ModifierKeys.None&&!InDetail()&&Find<StackPanel>("Welcome").Visibility!=Visibility.Visible){ResumeConversation();return true;}
   if(key==Key.Escape&&modifiers==ModifierKeys.None&&InDetail()&&!Find<ComboBox>("SendMode").IsDropDownOpen&&!Find<ComboBox>("ReplyTarget").IsDropDownOpen){ReturnToList();return true;}
+  if(modifiers==ModifierKeys.Control&&key==Key.F&&Find<Grid>("SettingsPanel").Visibility==Visibility.Visible){Find<TextBox>("SettingsSearch").Focus();Find<TextBox>("SettingsSearch").SelectAll();return true;}
   if(modifiers==ModifierKeys.Control&&key==Key.F){ShowChats();Find<TextBox>("SearchBox").Focus();Find<TextBox>("SearchBox").SelectAll();return true;}
   if(modifiers==ModifierKeys.Control&&key==Key.Enter&&InDetail()&&Find<Border>("Composer").Visibility==Visibility.Visible&&Find<TextBox>("ReplyInput").IsKeyboardFocusWithin&&!delegateMode&&Find<Button>("SendButton").IsEnabled){QueueAction("reply");return true;}
   return false;
@@ -397,8 +366,8 @@ public class TwinWorkbench {
   var row=Find<ListBox>("MessageList").SelectedItem as MessageView;if(row==null||Preview)return;
   try{
    string scope=ConversationScope(row);bool paused=!controller.ConversationPaused(scope);controller.SetConversationPaused(scope,paused);row.Taken=paused;
-   hints[row.Key]=paused?"已停止此会话的 AI 回复；继续收件，其他会话不受影响。":"此会话已恢复；全局暂停仍然生效。";
-   RefreshConversationState();UpdateButtons(row);
+   hints[row.Key]=paused?"已停止此会话的 AI 回复；继续收件，其他会话不受影响。":"此会话已交回分身，全局暂停设置仍然生效。";
+   SaveDraft();if(paused)manual.Add(row.Key);else manual.Remove(row.Key);LoadComposer();RefreshConversationState();UpdateButtons(row);
   }catch(Exception ex){Text("ActionHint","停止未完成："+ex.Message);}
  }
  void SetHealth(bool open) {
@@ -415,17 +384,22 @@ public class TwinWorkbench {
   verify.Click+=delegate{if(!Preview){controller.Verify();RefreshControl();}};connectionMenu.Items.Add(verify);
   connectionMenu.Opened+=delegate{verify.IsEnabled=!Preview&&controller.Inspect().CanVerify;};Find<Button>("ReconnectButton").ContextMenu=connectionMenu;
  }
+ string DwsSummary(){
+  string version=S(serviceView.Status,"dws_version");
+  return (version.Length>0?"DWS "+version+" · ":"")+serviceView.State;
+ }
  void RefreshControl() {
   serviceView=Preview?new ListenerView{State="界面预览",Detail="虚构会话 · 可以浏览配置，不连接真实消息或执行操作。",ButtonText="预览模式"}:controller.Inspect();var button=Find<Button>("ServiceButton");
   if(!Preview&&serviceView.CanStart&&!File.Exists(Path.Combine(Root,"config.json"))){serviceView.State="等待配置";serviceView.Detail="完成账号连接后自动开始监听。";serviceView.ButtonText="连接账号";}
+
   var ai=Find<Button>("PauseAiButton");ai.IsEnabled=!Preview;
-  ai.Content=serviceView.AiPaused?"\uE768":"\uE769";
+  ai.Content=serviceView.AiPaused?"恢复":"暂停";
   System.Windows.Automation.AutomationProperties.SetName(ai,serviceView.AiPaused?"恢复自动回复":"暂停全部自动回复");
   ai.ToolTip=serviceView.AiControlError.Length>0?serviceView.AiControlError:serviceView.AiPaused?"AI 已暂停。恢复后处理排队的新来信，已取消的轮次不会重发；手动回复仍可用。":"暂停 AI 回复（Ctrl+Shift+P）。保留收件和手动回复；已经提交到钉钉的消息继续核验，无法由暂停撤回。";
-  Text("ModeText",serviceView.AiPaused?"AI 已暂停":S(serviceView.Status,"mode")=="draft_only"?"仅生成草稿":"AI 自动回复");Find<TextBlock>("ModeText").Foreground=B(serviceView.AiPaused?"#91510C":"#68686F");
+  Text("ModeText",serviceView.AiPaused?"分身已暂停":!serviceView.CanReply?serviceView.State:S(serviceView.Status,"mode")=="draft_only"?"仅生成草稿":"分身运行中");Find<TextBlock>("ModeText").Foreground=B(serviceView.AiPaused?"#91510C":"#626B78");
   if(pauseAiMenu!=null){pauseAiMenu.Enabled=!Preview;pauseAiMenu.Text=serviceView.AiPaused?"恢复分身":"全局暂停";}
   button.Content=serviceView.ButtonText;button.IsEnabled=!Preview&&(serviceView.CanStart||serviceView.CanStop);
-  button.Background=B(serviceView.CanStop?"#FFFFFF":"#29292C");button.Foreground=B(serviceView.CanStop?"#AC3732":"#FFFFFF");button.BorderBrush=B(serviceView.CanStop?"#D2D2D6":"#29292C");
+  button.Background=B(serviceView.CanStop?"#FFFFFF":"#0668CF");button.Foreground=B(serviceView.CanStop?"#AC3732":"#FFFFFF");button.BorderBrush=B(serviceView.CanStop?"#D2D2D6":"#0668CF");
   Find<System.Windows.Shapes.Ellipse>("StateDot").Fill=B(serviceView.CanReply&&serviceView.State=="监听已连接"&&S(serviceView.Status,"ingress_verified")=="True"?"#248457":serviceView.State=="已停止"?"#999999":"#B87212");
   var maintenance=new Dictionary<string,object>();try{maintenance=Read(Path.Combine(Runtime,"update.json"));}catch{}
   var updateLabel=S(maintenance,"label");
@@ -443,7 +417,11 @@ public class TwinWorkbench {
    }else Text("ReceiveText","本人私聊延迟"+next);
    Find<System.Windows.Shapes.Ellipse>("StateDot").Fill=B("#B87212");
   }
-  bool warning=!Preview&&(!serviceView.CanReply||serviceView.NeedsVerify||S(serviceView.Status,"self_test_error").Length>0||S(serviceView.Status,"reconnect_error").Length>0);
+  bool warning=!Preview&&(serviceView.State=="@ 提及检查异常"||!serviceView.CanReply||serviceView.NeedsVerify||S(serviceView.Status,"self_test_error").Length>0||S(serviceView.Status,"reconnect_error").Length>0);
+  if(Find<Grid>("SettingsPanel").Visibility==Visibility.Visible){
+   Text("SettingsSummary",Find<TextBlock>("ModelText").Text+"\n"+DwsSummary());
+   if(!Preview)GeneralState();
+  }
   if(warning&&!connectionWarning)SetHealth(true);
   connectionWarning=warning;
   Find<TextBlock>("ReceiveText").ToolTip=serviceView.Detail;
@@ -453,7 +431,7 @@ public class TwinWorkbench {
  }
  bool delegateMode;
  readonly Dictionary<string,string> intentions=new Dictionary<string,string>();
- readonly HashSet<string> delegated=new HashSet<string>();
+ readonly HashSet<string> manual=new HashSet<string>();
  Dictionary<string,string> DraftsFor(bool useTwin){return useTwin?intentions:drafts;}
  void SaveDraft() {
   if(selectedKey.Length==0||updating)return;
@@ -470,11 +448,11 @@ public class TwinWorkbench {
  void InitMode() {
   var mode=Find<ComboBox>("SendMode");
   mode.ItemsSource=new[]{"我来回复","分身代发"};
-  mode.SelectedIndex=0;
+  mode.SelectedIndex=1;
   mode.SelectionChanged+=delegate{
    if(updating||selectedKey.Length==0)return;
    SaveDraft();
-   if(mode.SelectedIndex==1)delegated.Add(selectedKey);else delegated.Remove(selectedKey);
+   if(mode.SelectedIndex==0)manual.Add(selectedKey);else manual.Remove(selectedKey);
    LoadComposer();
    UpdateButtons(Find<ListBox>("MessageList").SelectedItem as MessageView);
    Find<TextBox>("ReplyInput").Focus();
@@ -484,16 +462,20 @@ public class TwinWorkbench {
  }
  void LoadComposer() {
   updating=true;
-  delegateMode=delegated.Contains(selectedKey);
+  delegateMode=!manual.Contains(selectedKey);
   Find<ComboBox>("SendMode").SelectedIndex=delegateMode?1:0;
   string text;DraftsFor(delegateMode).TryGetValue(selectedKey,out text);
   var input=Find<TextBox>("ReplyInput");input.Text=text??"";input.CaretIndex=input.Text.Length;
-  Find<Button>("ProactiveButton").Visibility=Find<TextBlock>("DirectNotice").Visibility=delegateMode?Visibility.Visible:Visibility.Collapsed;
+  Find<Button>("ProactiveButton").Visibility=delegateMode?Visibility.Visible:Visibility.Collapsed;
+  DirectNotice();
   Find<Button>("SendButton").Visibility=Find<DockPanel>("QuoteBar").Visibility=delegateMode?Visibility.Collapsed:Visibility.Visible;
-  Text("Placeholder",delegateMode?"告诉分身你想表达什么…":"回复"+Find<TextBlock>("PersonText").Text+"…");
-  input.ToolTip=delegateMode?"点击「生成并发送」直接发到当前会话":"Ctrl+Enter 发送，Enter 换行";
+  Text("Placeholder",delegateMode?"告诉分身怎么回复…":"回复"+Find<TextBlock>("PersonText").Text+"…");
+  input.ToolTip=delegateMode?"点击「让分身发送」直接发到当前会话":"Ctrl+Enter 发送，Enter 换行";
   System.Windows.Automation.AutomationProperties.SetName(input,delegateMode?"分身代发意图":"回复正文");
   updating=false;
+ }
+ void DirectNotice(){
+  Find<TextBlock>("DirectNotice").Visibility=delegateMode&&Find<TextBox>("ReplyInput").Text.Length>0?Visibility.Visible:Visibility.Collapsed;
  }
  void QueueAction(string action) {
   if((action=="reply"&&delegateMode)||(action=="proactive"&&!delegateMode))return;
@@ -558,9 +540,8 @@ public class TwinWorkbench {
  void ShowSettings(bool show) {
   if(show&&Find<Grid>("SettingsPanel").Visibility==Visibility.Visible)return;
   SaveDraft();
-  Text("SettingsSummary",Find<TextBlock>("ModelText").Text+" · "+serviceView.State);
+  Text("SettingsSummary",Find<TextBlock>("ModelText").Text+"\n"+DwsSummary());
   SelectNavigation(show?"SettingsButton":"ChatsButton",show?"SettingsPanel":"Workspace");
-  if(show)ReplyPolicyCall(false);
  }
  void OpenDetail(bool owner) {
   if(Find<ListBox>("MessageList").SelectedItem==null)return;
@@ -584,23 +565,25 @@ public class TwinWorkbench {
   if(Find<ListBox>("MessageList").SelectedItem!=null)OpenDetail(false);
  }
  void LayoutInbox(double width) {
-  Find<ColumnDefinition>("SidebarColumn").MaxWidth=Math.Max(252,Math.Min(440,width-574));
+  Find<ColumnDefinition>("SidebarColumn").MaxWidth=Math.Max(284,Math.Min(440,width-554));
  }
  void SelectNavigation(string active,string pane) {
   var target=Find<Grid>(pane);
   bool entering=target.Visibility!=Visibility.Visible;
   foreach(string page in new[]{"OwnerBoard","SettingsPanel","ConversationPane"})
    Find<Grid>(page).Visibility=page==pane?Visibility.Visible:Visibility.Collapsed;
-  Find<Grid>("Workspace").Visibility=Visibility.Visible;
+  bool board=pane=="OwnerBoard",settings=pane=="SettingsPanel";
+  Text("PageTitle",settings?"数字分身设置":board?"分身跟进":"数字分身工作台");
+  Find<Button>("FilterMenu").Visibility=board||settings?Visibility.Collapsed:Visibility.Visible;
+  Find<Button>("ChatsButton").Visibility=board||settings?Visibility.Visible:Visibility.Collapsed;
+  Find<Grid>("MessageFooter").Visibility=board||settings?Visibility.Collapsed:Visibility.Visible;
+  Find<Grid>("Workspace").Visibility=Find<TextBlock>("ContactCount").Visibility=board||settings?Visibility.Collapsed:Visibility.Visible;
+  Find<Grid>("SettingsMenu").Visibility=settings?Visibility.Visible:Visibility.Collapsed;
+  Find<Grid>("BoardMenu").Visibility=board?Visibility.Visible:Visibility.Collapsed;
   Find<StackPanel>("Welcome").Visibility=pane=="Workspace"?Visibility.Visible:Visibility.Collapsed;
   bool back=fromBoard&&pane=="ConversationPane";
   Find<Button>("BackToStream").Visibility=back?Visibility.Visible:Visibility.Collapsed;
-  Find<Border>("HeaderAvatar").Visibility=back?Visibility.Collapsed:Visibility.Visible;
-  foreach(string name in new[]{"OwnerBoardButton","SettingsButton"}) {
-   var button=Find<Button>(name);
-   button.Background=name==active?B("#DEDEE2"):Brushes.Transparent;
-   System.Windows.Automation.AutomationProperties.SetItemStatus(button,name==active?"当前页面":"");
-  }
+  if(settings)NavigateSettings(history[pageIndex]);
   if(entering&&pane!="Workspace")WorkbenchMotion.Reveal(target);
  }
  string replyPolicyVersion="";bool replyPolicyBusy,replyPolicySucceeded;
@@ -647,39 +630,60 @@ public class TwinWorkbench {
   Text("BoardCount",count.ToString());
   Find<Border>("BoardBadge").Visibility=count>0?Visibility.Visible:Visibility.Collapsed;
  }
+ readonly string[] boardTabs={"BoardAll","BoardTodo","BoardProgress","BoardDone"};
+ int boardTab;
+ void SelectBoardTab(int tab){
+  boardTab=tab;
+  Find<Expander>("CompletedToggle").IsExpanded=tab==3;
+  Find<ScrollViewer>("BoardScroll").ScrollToTop();
+  RenderOwnerBoard();
+ }
  void RenderOwnerBoard() {
   boardCanReply=!Preview&&serviceView.CanReply;
   string[] states={"todo","in_progress","done"};string[] panels={"OwnerTodoItems","OwnerProgressItems","OwnerDoneItems"};
   string[] labels={"待办","处理中","已处理"};string[] counts={"OwnerTodoCount","OwnerProgressCount","OwnerDoneCount"};
   int active=ownerItems.Count(i=>S(i,"status")!="done");
   BoardCount(active);
-  Text("OwnerBoardSummary","共 "+ownerItems.Count+" 项 · "+active+" 项待处理");
+  Text("BoardTitle",boardTab==0?"全部事项":labels[boardTab-1]);
+  for(int i=0;i<boardTabs.Length;i++){
+   var tab=Find<Button>(boardTabs[i]);bool current=i==boardTab;
+   tab.Background=current?B("#E4EDFB"):Brushes.Transparent;tab.Foreground=B(current?"#0668CF":"#212329");
+   tab.FontWeight=current?FontWeights.SemiBold:FontWeights.Normal;
+   System.Windows.Automation.AutomationProperties.SetItemStatus(tab,current?"当前页面":"");
+   Text(boardTabs[i]+"Total",(i==0?ownerItems.Count:ownerItems.Count(o=>S(o,"status")==states[i-1])).ToString());
+  }
+  Text("OwnerBoardSummary",boardTab==0?active+" 项尚未完成":"");
+  Find<TextBlock>("OwnerBoardSummary").Visibility=boardTab==0?Visibility.Visible:Visibility.Collapsed;
+  Find<Expander>("CompletedToggle").Visibility=boardTab==0||boardTab==3?Visibility.Visible:Visibility.Collapsed;
   for(int column=0;column<states.Length;column++){
    string state=states[column];var panel=Find<StackPanel>(panels[column]);panel.Children.Clear();
    var rows=ownerItems.Where(i=>S(i,"status")==state).ToList();Text(counts[column],labels[column]+"  "+rows.Count);
+   panel.Visibility=boardTab==0||boardTab==column+1?Visibility.Visible:Visibility.Collapsed;
+   Find<TextBlock>(counts[column]).Visibility=boardTab==0||column==2?Visibility.Visible:Visibility.Collapsed;
+   if(panel.Visibility!=Visibility.Visible)continue;
    if(state=="done"&&!Find<Expander>("CompletedToggle").IsExpanded)continue;
-   if(rows.Count==0)panel.Children.Add(new TextBlock{Text=state=="todo"?"暂无待办事项":state=="in_progress"?"暂无处理中的事项":"处理完成的事项会保留在这里",Foreground=B("#68686F"),FontSize=12,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(8,16,8,0)});
+   if(rows.Count==0)panel.Children.Add(new TextBlock{Text=state=="todo"?"暂无待办事项":state=="in_progress"?"暂无处理中的事项":"处理完成的事项会保留在这里",Foreground=B("#626B78"),FontSize=14,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(8,16,8,0)});
    foreach(var item in rows){
-    var body=new StackPanel();body.Children.Add(new TextBlock{Text=S(item,"kind_label","需要关注")+" · "+PriorityLabel(item),FontSize=12,Foreground=B(Priority(item)>=3?"#AC3732":"#68686F"),Margin=new Thickness(0,0,0,6)});
-    body.Children.Add(new TextBlock{Text=S(item,"title"),FontSize=13,FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap});
+    var body=new StackPanel();body.Children.Add(new TextBlock{Text=S(item,"kind_label","需要关注")+(Priority(item)>0?" · "+PriorityLabel(item):""),FontSize=13,Foreground=B(Priority(item)>=3?"#AC3732":"#626B78"),Margin=new Thickness(0,0,0,6)});
+    body.Children.Add(new TextBlock{Text=S(item,"title"),FontSize=17,FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap});
     string sync=S(item,"ding_state");string ding=sync=="synced"?"已同步到钉钉待办":sync=="queued"||sync=="submitting"?"钉钉待办同步中":sync=="failed"?"钉钉待办创建失败":sync=="unknown"||sync=="unverified"?"钉钉待办待核对":"";
-    if(ding.Length>0)body.Children.Add(new TextBlock{Text=ding,FontSize=11,Foreground=B("#68686F"),Margin=new Thickness(0,4,0,0)});
+    if(ding.Length>0)body.Children.Add(new TextBlock{Text=ding,FontSize=13,Foreground=B("#626B78"),Margin=new Thickness(0,4,0,0)});
     string detail=S(item,"question");if(S(item,"context").Length>0)detail+="\n\n背景："+S(item,"context");
-    body.Children.Add(new TextBlock{Text=detail,TextWrapping=TextWrapping.Wrap,FontSize=12,Foreground=B("#49494F"),Margin=new Thickness(0,9,0,9)});
-    var source=new StackPanel();source.Children.Add(new TextBlock{Text=S(item,"source_name")+" · "+S(item,"source_sender"),FontSize=10,Foreground=B("#68686F"),TextWrapping=TextWrapping.Wrap});
-    source.Children.Add(new TextBox{Text=S(item,"source_message"),IsReadOnly=true,TextWrapping=TextWrapping.Wrap,FontSize=11,MaxHeight=120,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=new Thickness(0,6,0,0),Padding=new Thickness(7),Background=B("#F4F4F6")});
+    body.Children.Add(new TextBlock{Text=detail,TextWrapping=TextWrapping.Wrap,FontSize=14,Foreground=B("#404D64"),Margin=new Thickness(0,9,0,9)});
+    var source=new StackPanel();source.Children.Add(new TextBlock{Text=S(item,"source_name")+" · "+S(item,"source_sender"),FontSize=12,Foreground=B("#626B78"),TextWrapping=TextWrapping.Wrap});
+    source.Children.Add(new TextBox{Text=S(item,"source_message"),IsReadOnly=true,TextWrapping=TextWrapping.Wrap,FontSize=13,MaxHeight=120,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=new Thickness(0,6,0,0),Padding=new Thickness(7),Background=B("#F5F6F9")});
     body.Children.Add(new Expander{Header=new TextBlock{Text="来源："+S(item,"source_name"),TextWrapping=TextWrapping.Wrap,FontSize=11},Content=source,Margin=new Thickness(0,0,0,10)});
-    var buttons=new WrapPanel();var open=new Button{Content="查看会话",Padding=new Thickness(8,5,8,5),FontSize=12,Margin=new Thickness(0,0,6,5)};
+    var buttons=new WrapPanel();var open=new Button{Content="查看会话",Padding=new Thickness(8,5,8,5),FontSize=14,Margin=new Thickness(0,0,6,5)};
     open.Click+=delegate{OpenOwnerSource(item);};buttons.Children.Add(open);
     bool busy=pendingActions.Values.Any(p=>p.ItemId==S(item,"id"));
     if(state!="in_progress"&&state!="done"){
-     var start=new Button{Content="开始处理",Style=(Style)window.Resources["PrimaryButton"],Padding=new Thickness(8,5,8,5),FontSize=12,Margin=new Thickness(0,0,6,5),IsEnabled=!busy&&!Preview&&serviceView.CanReply};
+     var start=new Button{Content="开始处理",Style=(Style)window.Resources["PrimaryButton"],Padding=new Thickness(8,5,8,5),FontSize=14,Margin=new Thickness(0,0,6,5),IsEnabled=!busy&&!Preview&&serviceView.CanReply};
      start.Click+=delegate{QueueOwnerItem(item,"in_progress");};buttons.Children.Add(start);
     }
-    var done=new Button{Content=busy?"更新中…":state=="done"?"重新打开":"已处理",Padding=new Thickness(8,5,8,5),FontSize=12,Margin=new Thickness(0,0,0,5),IsEnabled=!busy&&!Preview&&serviceView.CanReply};
+    var done=new Button{Content=busy?"更新中…":state=="done"?"重新打开":"已处理",Padding=new Thickness(8,5,8,5),FontSize=14,Margin=new Thickness(0,0,0,5),IsEnabled=!busy&&!Preview&&serviceView.CanReply};
     string next=state=="done"?"todo":"done";done.Click+=delegate{QueueOwnerItem(item,next);};buttons.Children.Add(done);buttons.VerticalAlignment=VerticalAlignment.Center;
-    var line=new DockPanel();DockPanel.SetDock(buttons,Dock.Right);line.Children.Add(buttons);body.Margin=new Thickness(0,0,20,0);line.Children.Add(body);
-    panel.Children.Add(new Border{Tag=S(item,"id"),Child=line,Background=Brushes.White,BorderBrush=B("#E4E4E7"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(14),Padding=new Thickness(18,14,18,8),Margin=new Thickness(0,0,0,10)});
+    buttons.HorizontalAlignment=HorizontalAlignment.Left;body.Children.Add(buttons);
+    panel.Children.Add(new Border{Tag=S(item,"id"),Child=body,Background=Brushes.White,BorderBrush=B("#E4E5E8"),BorderThickness=new Thickness(0,0,0,1),Padding=new Thickness(0,6,0,14),Margin=new Thickness(0,0,0,12)});
    }
   }
  }
@@ -691,7 +695,7 @@ public class TwinWorkbench {
   Find<Button>("StopConversationButton").IsEnabled=row!=null&&!Preview;
   Find<Button>("StopConversationButton").Content=scopedPaused?"交回分身":"人工接管";
   Find<Button>("ProactiveButton").IsEnabled=row!=null&&!busy&&!aiBusy&&!Preview&&serviceView.CanReply&&!serviceView.AiPaused&&!scopedPaused;
-  Find<Button>("ProactiveButton").Content=busy&&pendingActions.Values.Any(p=>p.Person==row.Key&&p.Action=="proactive")?"正在准备…":"生成并发送";
+  Find<Button>("ProactiveButton").Content=busy&&pendingActions.Values.Any(p=>p.Person==row.Key&&p.Action=="proactive")?"正在准备…":"让分身发送";
   Find<Button>("DoneButton").Visibility=row!=null&&row.Pending>0?Visibility.Visible:Visibility.Collapsed;
   Find<Button>("SendButton").IsEnabled=row!=null&&Find<ComboBox>("ReplyTarget").SelectedItem!=null&&!busy&&!Preview&&serviceView.CanReply;
   Find<Button>("DoneButton").IsEnabled=row!=null&&row.Pending>0&&!busy&&!Preview&&serviceView.CanReply;
@@ -714,12 +718,12 @@ public class TwinWorkbench {
   try {
    var bitmap=ReadImage(path,0);
    if(imagePreview!=null)imagePreview.Close();
-   var preview=new Window{Owner=window,Title="查看图片",Width=Math.Min(1000,SystemParameters.WorkArea.Width*.85),Height=Math.Min(760,SystemParameters.WorkArea.Height*.85),MinWidth=400,MinHeight=300,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B("#F4F4F6")};
+   var preview=new Window{Owner=window,Title="查看图片",Width=Math.Min(1000,SystemParameters.WorkArea.Width*.85),Height=Math.Min(760,SystemParameters.WorkArea.Height*.85),MinWidth=400,MinHeight=300,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B("#F5F6F9")};
    imagePreview=preview;preview.Closed+=delegate{if(imagePreview==preview)imagePreview=null;};
    var layout=new DockPanel();var toolbar=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(16,10,16,10)};DockPanel.SetDock(toolbar,Dock.Top);layout.Children.Add(toolbar);
-   toolbar.Children.Add(new TextBlock{Text=bitmap.PixelWidth+" × "+bitmap.PixelHeight+"  ·  滑动缩放",VerticalAlignment=VerticalAlignment.Center,Foreground=B("#49494F"),Margin=new Thickness(0,0,18,0)});
+   toolbar.Children.Add(new TextBlock{Text=bitmap.PixelWidth+" × "+bitmap.PixelHeight+"  ·  滑动缩放",VerticalAlignment=VerticalAlignment.Center,Foreground=B("#404D64"),Margin=new Thickness(0,0,18,0)});
    var zoom=new Slider{Minimum=.1,Maximum=3,Width=160,VerticalAlignment=VerticalAlignment.Center};toolbar.Children.Add(zoom);
-   var percent=new TextBlock{Width=48,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(10,0,14,0),Foreground=B("#49494F")};toolbar.Children.Add(percent);
+   var percent=new TextBlock{Width=48,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(10,0,14,0),Foreground=B("#404D64")};toolbar.Children.Add(percent);
    var actual=new Button{Content="100%",Padding=new Thickness(10,4,10,4),Margin=new Thickness(0,0,8,0)};toolbar.Children.Add(actual);
    var fit=new Button{Content="适应窗口",Padding=new Thickness(10,4,10,4)};toolbar.Children.Add(fit);
    var picture=new Image{Source=bitmap,Width=bitmap.PixelWidth,Height=bitmap.PixelHeight,Stretch=Stretch.Fill,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
@@ -759,9 +763,9 @@ public class TwinWorkbench {
   }catch(Exception ex){hint="未提交决定："+ex.Message;return false;}
  }
  FrameworkElement ApprovalTitle(string id,string text,bool floating) {
-  var title=new TextBlock{Text=floating?"分身 · 待确认":text,FontSize=floating?11:14,FontWeight=floating?FontWeights.Normal:FontWeights.SemiBold,Foreground=B(floating?"#68686F":"#1D1D1F"),VerticalAlignment=VerticalAlignment.Center};
+  var title=new TextBlock{Text=floating?"分身 · 待确认":text,FontSize=floating?13:15,FontWeight=floating?FontWeights.Normal:FontWeights.SemiBold,Foreground=B(floating?"#626B78":"#212329"),VerticalAlignment=VerticalAlignment.Center};
   if(!floating)return title;
-  var heading=new DockPanel();var dismiss=new Button{Content="−",FontFamily=new FontFamily("Segoe UI"),FontSize=18,Width=26,MinHeight=24,Height=24,Padding=new Thickness(0),BorderThickness=new Thickness(0),Background=Brushes.Transparent,Foreground=B("#68686F"),ToolTip="收起到右侧，稍后继续确认"};DockPanel.SetDock(dismiss,Dock.Right);heading.Children.Add(dismiss);heading.Children.Add(title);
+  var heading=new DockPanel();var dismiss=new Button{Content="−",FontFamily=new FontFamily("Segoe UI"),FontSize=18,Width=26,MinHeight=24,Height=24,Padding=new Thickness(0),BorderThickness=new Thickness(0),Background=Brushes.Transparent,Foreground=B("#626B78"),ToolTip="收起到右侧，稍后继续确认"};DockPanel.SetDock(dismiss,Dock.Right);heading.Children.Add(dismiss);heading.Children.Add(title);
   System.Windows.Automation.AutomationProperties.SetName(dismiss,"收起到右侧");
   dismiss.Click+=delegate{CollapseApprovalPopup(id);};return heading;
  }
@@ -771,18 +775,18 @@ public class TwinWorkbench {
   string details="咨询者："+S(item,"requester")+"\n接收范围："+S(item,"approval_scope")+"\n\n原问题：\n"+S(item,"question")+"\n\n拟提供的信息："+S(item,"reason");
   if(item.ContainsKey("sources"))details+="\n需要查询："+String.Join("、",((IEnumerable)item["sources"]).Cast<object>().Select(Convert.ToString).ToArray());
   body.Children.Add(new TextBox{Text=details,IsReadOnly=true,TextWrapping=TextWrapping.Wrap,MaxHeight=floating?200:270,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=new Thickness(0,12,0,12)});
-  body.Children.Add(new TextBlock{Text="这是信息提供确认。批准前不会把私人资料交给 AI 查询；此次确认不授予 Codex 执行权限。",TextWrapping=TextWrapping.Wrap,Foreground=B("#49494F")});
+  body.Children.Add(new TextBlock{Text="这是信息提供确认。批准前不会把私人资料交给 AI 查询；此次确认不授予 Codex 执行权限。",TextWrapping=TextWrapping.Wrap,Foreground=B("#404D64")});
   string draftKey=id+":information";
   string savedChoice;int selected=0;if(approvalDrafts.TryGetValue(draftKey,out savedChoice))Int32.TryParse(savedChoice,out selected);
   var choice=new ComboBox{ItemsSource=new[]{"请选择","允许回答本次问题","不提供此信息"},SelectedIndex=selected,MinHeight=36,Margin=new Thickness(0,12,0,8)};body.Children.Add(choice);
   var third=new CheckBox{Content="本次允许提供问题所必需的第三方个人明细（默认不允许）",IsChecked=false,IsEnabled=false,Margin=new Thickness(0,4,0,12)};body.Children.Add(third);
-  var submit=new Button{Content="提交决定",IsEnabled=false,HorizontalAlignment=HorizontalAlignment.Left,Padding=new Thickness(12,7,12,7)};body.Children.Add(submit);
+  var submit=new Button{Content="提交决定",IsEnabled=false,HorizontalAlignment=HorizontalAlignment.Left,Padding=new Thickness(15,10,15,10)};body.Children.Add(submit);
   Func<bool> alreadyAnswered=()=>File.Exists(Path.Combine(Runtime,"information-responses",id+".json"));
   submit.IsEnabled=selected>0&&!alreadyAnswered();third.IsEnabled=selected==1&&!alreadyAnswered();
   third.IsChecked=third.IsEnabled&&approvalDrafts.ContainsKey(draftKey+":details");
   choice.SelectionChanged+=delegate{approvalDrafts[draftKey]=choice.SelectedIndex.ToString();submit.IsEnabled=choice.SelectedIndex>0&&!alreadyAnswered();third.IsEnabled=choice.SelectedIndex==1&&!alreadyAnswered();if(!third.IsEnabled)third.IsChecked=false;};
   third.Checked+=delegate{approvalDrafts[draftKey+":details"]="1";};third.Unchecked+=delegate{approvalDrafts.Remove(draftKey+":details");};
-  var feedback=new TextBlock{TextWrapping=TextWrapping.Wrap,Foreground=B("#49494F"),Margin=new Thickness(0,8,0,0)};body.Children.Add(feedback);
+  var feedback=new TextBlock{TextWrapping=TextWrapping.Wrap,Foreground=B("#404D64")};body.Children.Add(feedback);
   submit.Click+=delegate{
    if(choice.SelectedIndex<=0)return;
    string scope=ConversationScope(row),hint;
@@ -792,13 +796,13 @@ public class TwinWorkbench {
    }
    feedback.Text=hint;Text("ActionHint",hint);
   };
-  return new Border{Child=body,Padding=new Thickness(16),Background=Brushes.White,BorderBrush=B("#E4E4E7"),BorderThickness=new Thickness(1)};
+  return new Border{Child=body,Padding=new Thickness(16),Background=Brushes.White,BorderBrush=B("#E4E5E8"),BorderThickness=new Thickness(1)};
  }
  Border ApprovalCard(MessageView row,Dictionary<string,object> item,bool floating=false) {
    if(S(item,"method")=="twin/informationDisclosure")return InformationCard(row,item,floating);
    string id=S(item,"id"),method=S(item,"method");var body=new StackPanel();
    if(floating)body.Children.Add(ApprovalTitle(id,method=="item/tool/requestUserInput"?"AI 需要你的回答":"有一项操作待确认",floating));
-   if(floating&&Priority(item)>0)body.Children.Add(new TextBlock{Text=PriorityLabel(item),Foreground=B(Priority(item)>=3?"#AC3732":"#68686F"),FontSize=11,Margin=new Thickness(0,8,0,3)});
+   if(floating&&Priority(item)>0)body.Children.Add(new TextBlock{Text=PriorityLabel(item),Foreground=B(Priority(item)>=3?"#AC3732":"#626B78"),FontSize=13,Margin=new Thickness(0,8,0,3)});
    string detail="会话："+row.Sender+"\n授权范围："+S(item,"approval_scope","仅本次操作")+"\n"+S(item,"reason");
    if(S(item,"importance_reason").Length>0)detail+="\n影响："+S(item,"importance_reason");
    if(S(item,"urgency_reason").Length>0)detail+="\n时效："+S(item,"urgency_reason");
@@ -811,23 +815,23 @@ public class TwinWorkbench {
     if(proposed.ContainsKey("changes"))foreach(object raw in (IEnumerable)proposed["changes"]){var change=D(raw);detail+="\n\n文件："+S(change,"path")+"\n"+S(change,"diff");}
    }
    if(item.ContainsKey("expires"))detail+="\n有效期至："+new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddSeconds(Convert.ToDouble(item["expires"])).ToLocalTime().ToString("HH:mm:ss");
-   var details=new TextBox{Text=detail.Trim(),IsReadOnly=true,TextWrapping=TextWrapping.Wrap,FontSize=12,Foreground=B("#49494F"),Margin=new Thickness(0,6,0,6),MaxHeight=floating?190:340,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+   var details=new TextBox{Text=detail.Trim(),IsReadOnly=true,TextWrapping=TextWrapping.Wrap,FontSize=14,Foreground=B("#404D64"),Margin=new Thickness(0,6,0,6),MaxHeight=floating?190:340,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
    if(floating){
-    body.Children.Add(new TextBlock{Text=S(item,"reason",method=="item/tool/requestUserInput"?"需要你补充信息":"允许本次操作？"),FontSize=13,FontWeight=FontWeights.SemiBold,Foreground=B("#1D1D1F"),TextWrapping=TextWrapping.Wrap,LineHeight=24,MaxHeight=72,TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(0,9,0,6)});
-    body.Children.Add(new TextBlock{Text=S(item,"approval_scope","仅本次操作"),FontSize=12,Foreground=B("#68686F"),TextWrapping=TextWrapping.Wrap,MaxHeight=40,Margin=new Thickness(0,0,0,10)});
-    details.Background=B("#F4F4F6");details.BorderThickness=new Thickness(0);
-    var disclosure=new Expander{Header="查看操作详情",Content=details,FontSize=11,Foreground=B("#68686F"),Margin=new Thickness(0,0,0,10)};body.Children.Add(disclosure);
+    body.Children.Add(new TextBlock{Text=S(item,"reason",method=="item/tool/requestUserInput"?"需要你补充信息":"允许本次操作？"),FontSize=16,FontWeight=FontWeights.SemiBold,Foreground=B("#212329"),TextWrapping=TextWrapping.Wrap,LineHeight=24,MaxHeight=72,TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(0,9,0,6)});
+    body.Children.Add(new TextBlock{Text=row.Sender+" · "+S(item,"approval_scope","仅本次操作"),FontSize=14,Foreground=B("#626B78"),TextWrapping=TextWrapping.Wrap,MaxHeight=40,Margin=new Thickness(0,0,0,10)});
+    details.Background=B("#F5F6F9");details.BorderThickness=new Thickness(0);
+    var disclosure=new Expander{Header="查看操作详情",Content=details,FontSize=13,Foreground=B("#626B78"),Margin=new Thickness(0,0,0,10)};body.Children.Add(disclosure);
    }else {
-    body.Children.Add(new TextBlock{Text=(method=="item/tool/requestUserInput"?"请补充信息":"操作授权")+"    ·    "+PriorityLabel(item),FontWeight=FontWeights.SemiBold,Foreground=B(Priority(item)>=3?"#AC3732":"#49494F")});
+    body.Children.Add(new TextBlock{Text=(method=="item/tool/requestUserInput"?"请补充信息":"操作授权")+"    ·    "+PriorityLabel(item),FontWeight=FontWeights.SemiBold,Foreground=B(Priority(item)>=3?"#AC3732":"#404D64")});
     details.BorderThickness=new Thickness(0);details.Padding=new Thickness(0);details.MaxHeight=88;
     body.Children.Add(details);
    }
    bool dual=item.ContainsKey("native")&&Convert.ToBoolean(item["native"]);
-   if(dual||floating){string hint=dual?"钉钉也可确认":"仅本次有效";if(item.ContainsKey("expires"))hint+=" · "+new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddSeconds(Convert.ToDouble(item["expires"])).ToLocalTime().ToString("HH:mm")+" 前";body.Children.Add(new TextBlock{Text=hint,FontSize=11,Foreground=B("#68686F"),Margin=new Thickness(0,2,0,4)});}
+   if(dual||(floating&&item.ContainsKey("expires"))){string hint=dual?"钉钉也可确认":"仅本次有效";if(item.ContainsKey("expires"))hint+=" · "+new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddSeconds(Convert.ToDouble(item["expires"])).ToLocalTime().ToString("HH:mm")+" 前";body.Children.Add(new TextBlock{Text=hint,FontSize=13,Foreground=B("#626B78"),Margin=new Thickness(0,2,0,4)});}
    var inputs=new Dictionary<string,TextBox>();
    if(item.ContainsKey("questions"))foreach(object raw in (IEnumerable)item["questions"]) {
     var q=D(raw);string qid=S(q,"id"),draftKey=id+":"+qid;
-    body.Children.Add(new TextBlock{Text=S(q,"question"),TextWrapping=TextWrapping.Wrap,FontSize=12,Margin=new Thickness(0,6,0,4)});
+    body.Children.Add(new TextBlock{Text=S(q,"question"),TextWrapping=TextWrapping.Wrap,FontSize=14,Margin=new Thickness(0,6,0,4)});
     var box=new TextBox{Text=approvalDrafts.ContainsKey(draftKey)?approvalDrafts[draftKey]:"",TextWrapping=TextWrapping.Wrap,AcceptsReturn=true,MinHeight=32,MaxHeight=80,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
     box.TextChanged+=delegate{approvalDrafts[draftKey]=box.Text;};inputs[qid]=box;body.Children.Add(box);
     if(q.ContainsKey("options")&&q["options"]!=null)foreach(object option in (IEnumerable)q["options"]){
@@ -841,7 +845,7 @@ public class TwinWorkbench {
    if(File.Exists(Path.Combine(Runtime,ApprovalResponseFolder(item),id+".json"))){accept.IsEnabled=false;decline.IsEnabled=false;}
    if(!floating)buttons.Margin=new Thickness(0,2,0,0);
    if(floating){accept.Style=(Style)window.FindResource("PrimaryButton");accept.Padding=new Thickness(16,8,16,8);decline.Padding=new Thickness(16,8,16,8);buttons.HorizontalAlignment=HorizontalAlignment.Right;}
-   var feedback=new TextBlock{TextWrapping=TextWrapping.Wrap,Foreground=B("#49494F"),Margin=new Thickness(0,8,0,0)};
+   var feedback=new TextBlock{TextWrapping=TextWrapping.Wrap,Foreground=B("#404D64")};
    Action<bool> answer=delegate(bool allowed) {
      if(allowed&&inputs.Values.Any(b=>String.IsNullOrWhiteSpace(b.Text))){feedback.Text="请先回答上方的问题。";return;}
      string scope=ConversationScope(row),hint;
@@ -852,10 +856,13 @@ public class TwinWorkbench {
      feedback.Text=hint;Text("ActionHint",hint);
    };
    accept.Click+=delegate{answer(true);};decline.Click+=delegate{answer(false);};buttons.Children.Add(accept);buttons.Children.Add(decline);body.Children.Add(buttons);body.Children.Add(feedback);
-   return new Border{Background=Brushes.White,BorderBrush=B("#E4E4E7"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(floating?12:7),Padding=new Thickness(floating?18:12),Margin=new Thickness(0,0,0,8),Child=body};
+   return new Border{Background=Brushes.White,BorderBrush=B("#E4E5E8"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(floating?12:7),Padding=new Thickness(floating?18:12),Margin=new Thickness(0,0,0,8),Child=body};
  }
  static int Priority(Dictionary<string,object> item) {return (S(item,"urgency")=="urgent"?4:S(item,"urgency")=="high"?3:0)+(S(item,"importance")=="high"?2:0);}
- static string PriorityLabel(Dictionary<string,object> item) {return (S(item,"importance")=="high"?"重要":"普通重要度")+" · "+(S(item,"urgency")=="urgent"||S(item,"urgency")=="high"?"紧急":"正常时效");}
+ static string PriorityLabel(Dictionary<string,object> item) {
+  bool important=S(item,"importance")=="high",urgent=S(item,"urgency")=="urgent"||S(item,"urgency")=="high";
+  return important?(urgent?"重要且紧急":"重要"):urgent?"紧急":"普通";
+ }
  void CloseApprovalPopup(string id) {
   Window popup;if(!approvalPopups.TryGetValue(id,out popup))return;
   approvalPopups.Remove(id);closingApprovalPopup=true;try{popup.Close();}finally{closingApprovalPopup=false;}
@@ -863,8 +870,8 @@ public class TwinWorkbench {
  void CollapseApprovalPopup(string id) {
   Window popup;if(!approvalPopups.TryGetValue(id,out popup)||popup.Tag!=null)return;
   popup.Tag=popup.Content;popup.BeginAnimation(Window.LeftProperty,null);
-  var reopen=new Button{Content="‹  待确认",FontSize=12,Padding=new Thickness(9,6,9,6),BorderThickness=new Thickness(0),Foreground=B("#91510C"),Background=Brushes.Transparent,ToolTip="展开本次确认"};
-  popup.Content=new Border{Child=reopen,Background=Brushes.White,BorderBrush=B("#E4E4E7"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10,0,0,10)};
+  var reopen=new Button{Content="‹  待确认",FontSize=14,Padding=new Thickness(9,6,9,6),BorderThickness=new Thickness(0),Foreground=B("#91510C"),Background=Brushes.Transparent,ToolTip="展开本次确认"};
+  popup.Content=new Border{Child=reopen,Background=Brushes.White,BorderBrush=B("#E4E5E8"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10,0,0,10)};
   popup.Width=82;popup.UpdateLayout();var area=SystemParameters.WorkArea;popup.Left=area.Right-popup.Width;popup.Top=area.Top+area.Height*.62;
   reopen.Click+=delegate{popup.Content=popup.Tag;popup.Tag=null;popup.Width=Math.Min(380,area.Width-32);popup.UpdateLayout();popup.Top=area.Bottom-popup.ActualHeight-16;WorkbenchMotion.SlideFromRight(popup,area.Right-popup.Width-16);};
  }
@@ -881,7 +888,7 @@ public class TwinWorkbench {
   var candidates=live.Where(p=>!dismissedApprovals.Contains(p.Key)).OrderByDescending(p=>Priority(p.Value.Item2)).ToList();
   if(approvalPopups.Count>0||candidates.Count==0)return;
   var next=candidates[0];string requestId=next.Key;var pair=next.Value;var area=SystemParameters.WorkArea;
-  var popup=new Window{Title="分身 · 待确认",Width=Math.Min(380,area.Width-32),MaxHeight=Math.Min(480,area.Height-32),SizeToContent=SizeToContent.Height,Topmost=true,ShowInTaskbar=false,ShowActivated=false,WindowStyle=WindowStyle.None,AllowsTransparency=true,ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.Manual,Background=Brushes.Transparent,FontFamily=new FontFamily("Microsoft YaHei UI"),UseLayoutRounding=true,SnapsToDevicePixels=true,Resources=window.Resources};
+  var popup=new Window{Title="分身 · 待确认",Width=Math.Min(380,area.Width-32),MaxHeight=Math.Min(480,area.Height-32),SizeToContent=SizeToContent.Height,Topmost=true,ShowInTaskbar=false,ShowActivated=false,WindowStyle=WindowStyle.None,AllowsTransparency=true,ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.Manual,Background=Brushes.Transparent,FontFamily=window.FontFamily,FontSize=window.FontSize,UseLayoutRounding=true,SnapsToDevicePixels=true,Resources=window.Resources};
   popup.Left=area.Right-popup.Width-16;popup.Top=area.Bottom-popup.MaxHeight-16;
   var card=ApprovalCard(pair.Item1,pair.Item2,true);card.Margin=new Thickness(0);
   popup.Content=new ScrollViewer{Content=card,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,MaxHeight=popup.MaxHeight};
@@ -893,6 +900,9 @@ public class TwinWorkbench {
   approvalPopups[requestId]=popup;CollapseApprovalPopup(requestId);popup.Show();popup.UpdateLayout();popup.Top=area.Top+area.Height*.62;
   WorkbenchMotion.SlideFromRight(popup,area.Right-popup.Width);
  }
+ static readonly Geometry TailRight=Geometry.Parse("M4,0 Q6,12 14,15 Q3,15 0,9 Z");
+ static readonly Geometry TailLeft=Geometry.Parse("M10,0 Q8,12 0,15 Q11,15 14,9 Z");
+ static readonly Geometry Spark=Geometry.Parse("M6,0 Q7,5 12,6 Q7,7 6,12 Q5,7 0,6 Q5,5 6,0 Z");
  string renderedKey,renderedText;
  void RenderTimeline(MessageView row,bool changed) {
   // A different chat can update the shared snapshot. Keep this reader's
@@ -908,9 +918,9 @@ public class TwinWorkbench {
   Find<StackPanel>("ConversationEmpty").Visibility=row==null||row.Timeline.Count==0?Visibility.Visible:Visibility.Collapsed;
   if(row==null||row.Timeline.Count==0)return;
   foreach(var item in row.Timeline.AsEnumerable().Reverse())if(item.ContainsKey("attention")&&Convert.ToBoolean(item["attention"])){
-   var concern=new StackPanel();concern.Children.Add(new TextBlock{Text=S(item,"label"),Foreground=B("#49494F"),FontSize=12,FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap});
-   concern.Children.Add(new TextBlock{Text=S(item,"text"),Foreground=B("#49494F"),FontSize=12,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,0),LineHeight=20});
-   concerns.Children.Add(new Border{Tag="owner-attention-card",Child=concern,Background=B("#F4F4F6"),BorderBrush=B("#E4E4E7"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(8),Padding=new Thickness(12),Margin=new Thickness(0,0,0,8)});
+   var concern=new StackPanel();concern.Children.Add(new TextBlock{Text=S(item,"label"),Foreground=B("#404D64"),FontSize=14,FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap});
+   concern.Children.Add(new TextBlock{Text=S(item,"text"),Foreground=B("#404D64"),FontSize=14,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,0),LineHeight=20});
+   concerns.Children.Add(new Border{Tag="owner-attention-card",Child=concern,Background=B("#F5F6F9"),BorderBrush=B("#E4E5E8"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(8),Padding=new Thickness(12),Margin=new Thickness(0,0,0,8)});
   }
   var toggle=Find<Expander>("ConcernToggle");
   if(changed)toggle.IsExpanded=false;
@@ -918,16 +928,41 @@ public class TwinWorkbench {
    toggle.Header=new TextBlock{Text="需要关注  "+concerns.Children.Count+"  ·  "+S(row.Timeline.Last(t=>t.ContainsKey("attention")&&Convert.ToBoolean(t["attention"])),"label"),Foreground=B("#91510C"),TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=340};
    Find<Border>("ReasonPanel").Visibility=Visibility.Visible;
   }
+#if WEBVIEW
+  if(nativeFrame!=null)return; // WebView2 renders the timeline directly from row.Timeline.
+#endif
+  string lastDate="";
   foreach(var item in row.Timeline) {
    if(S(item,"direction")=="note"){
     if(item.ContainsKey("attention")&&Convert.ToBoolean(item["attention"]))continue;
-    panel.Children.Add(new TextBlock{Text=S(item,"label")+"\n"+S(item,"text"),Foreground=B("#68686F"),FontSize=11,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,18)});continue;
+    panel.Children.Add(new TextBlock{Text=S(item,"label")+"\n"+S(item,"text"),Foreground=B("#626B78"),FontSize=13,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,18)});continue;
    }
    bool outbound=S(item,"direction")=="out";
    var stack=new StackPanel{HorizontalAlignment=outbound?HorizontalAlignment.Right:HorizontalAlignment.Left,MaxWidth=608};
-   stack.Children.Add(new TextBlock{Text=S(item,"label"),FontSize=11,HorizontalAlignment=stack.HorizontalAlignment,Foreground=B("#6E6E73"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(5,0,5,3)});
+   string raw=S(item,"label"),caption=raw;
+   var date=System.Text.RegularExpressions.Regex.Match(raw,@" · (\d\d-\d\d) (\d\d:\d\d)(?= · |$)",System.Text.RegularExpressions.RegexOptions.RightToLeft);
+   bool twin=outbound&&raw.StartsWith("分身 · ",StringComparison.Ordinal);
+   if(date.Success){
+    string day=date.Groups[1].Value;
+    if(day!=lastDate){
+     lastDate=day;
+     string dayLabel=day==DateTime.Now.ToString("MM-dd")?"今天":day.Replace("-"," 月 ")+" 日";
+     panel.Children.Add(new TextBlock{Text=dayLabel+" "+date.Groups[2].Value,HorizontalAlignment=HorizontalAlignment.Center,Foreground=B("#727277"),FontSize=13,Margin=new Thickness(0,0,0,22)});
+    }
+    string suffix=raw.Substring(date.Index+date.Length);
+    if(outbound){
+     string state=suffix.StartsWith(" · ")?suffix.Substring(3):suffix;
+     int delimiter=state.IndexOf(" · ",StringComparison.Ordinal);
+     if(delimiter>=0)state=state.Substring(delimiter+3);
+     if(state=="本人发言")state="";
+     if(state=="已发送")state="已送达";
+     caption=(twin?"数字分身":"本人")+(state.Length==0?"":" · "+state);
+    }else if(row.Channel=="direct"&&suffix==" · 私聊")caption="";
+    else caption=raw.Substring(0,date.Index)+"   "+date.Groups[2].Value+suffix;
+   }
+   if(!outbound&&caption.Length>0)stack.Children.Add(new TextBlock{Text=caption,ToolTip=raw,FontSize=12,Foreground=B("#626269"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(6,0,6,5)});
    var body=new StackPanel();
-   if(S(item,"quote").Length>0)body.Children.Add(new Border{BorderBrush=B("#D2D2D6"),BorderThickness=new Thickness(2,0,0,0),Padding=new Thickness(8,0,0,0),Margin=new Thickness(0,0,0,8),Child=new TextBlock{Text=S(item,"quote"),FontSize=11,Foreground=B(outbound?"#ECECF1":"#5F5F64"),TextWrapping=TextWrapping.Wrap,MaxHeight=40,ToolTip=S(item,"quote")}});
+   if(S(item,"quote").Length>0)body.Children.Add(new Border{BorderBrush=B(outbound?"#C4E0FF":"#C4C4CE"),BorderThickness=new Thickness(2,0,0,0),Padding=new Thickness(8,0,0,0),Margin=new Thickness(0,0,0,8),Child=new TextBlock{Text=S(item,"quote"),FontSize=13,Foreground=B(outbound?"#F0F7FF":"#52525A"),TextWrapping=TextWrapping.Wrap,MaxHeight=40,ToolTip=S(item,"quote")}});
    int pictures=0;
    if(item.ContainsKey("images"))foreach(object value in (IEnumerable)item["images"]){
     string path=Convert.ToString(value);
@@ -937,15 +972,24 @@ public class TwinWorkbench {
      thumbnail.Click+=delegate{ShowImage(path);};body.Children.Add(thumbnail);pictures++;
     }catch {body.Children.Add(new TextBlock{Text="本地图片无法打开",Foreground=B("#91510C"),FontSize=11});}
    }
-   if(pictures>0)body.Children.Add(new TextBlock{Text="点击图片放大",FontSize=10,Foreground=B("#68686F"),Margin=new Thickness(0,0,0,5)});
-   if(S(item,"image_state").Length>0&&S(item,"image_state")!="ready")body.Children.Add(new TextBlock{Text=S(item,"image_state")=="unavailable"?"图片下载未完成 · "+S(item,"image_reason"):S(item,"image_state")=="downloading"?"正在下载图片…":"图片等待下载",Foreground=B(outbound?"#FFE6B2":"#91510C"),FontSize=11,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,5)});
+   if(pictures>0)body.Children.Add(new TextBlock{Text="点击图片放大",FontSize=12,Foreground=outbound?Brushes.White:B("#626B78"),Margin=new Thickness(0,0,0,5)});
+   if(S(item,"image_state").Length>0&&S(item,"image_state")!="ready")body.Children.Add(new TextBlock{Text=S(item,"image_state")=="unavailable"?"图片下载未完成 · "+S(item,"image_reason"):S(item,"image_state")=="downloading"?"正在下载图片…":"图片等待下载",Foreground=B(outbound?"#FFFFFF":"#91510C"),FontSize=13,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,5)});
    string messageText=System.Text.RegularExpressions.Regex.Replace(S(item,"text"),@"\[图片(?:消息)?\]\(mediaId=[^\s)]+\)","").Trim();
    if(pictures>0&&(messageText=="[图片消息]"||messageText=="[图片]"))messageText="";
    var copyMenu=new ContextMenu();var copy=new MenuItem{Header="复制消息"};copy.Click+=delegate{try{Clipboard.SetText(messageText.Length>0?messageText:"[图片]");}catch{}};copyMenu.Items.Add(copy);
-   if(messageText.Length>0)body.Children.Add(new TextBlock{Text=messageText,TextWrapping=TextWrapping.Wrap,FontSize=13,LineHeight=19,Foreground=B(outbound?"#FFFFFF":"#1D1D1F"),ContextMenu=copyMenu});
-   stack.Children.Add(new Border{Padding=new Thickness(12,7,12,7),Background=B(outbound?"#505158":"#EFEFF1"),
-    CornerRadius=outbound?new CornerRadius(15,15,5,15):new CornerRadius(15,15,15,5),Child=body});
-   stack.Margin=new Thickness(outbound?36:0,0,outbound?0:36,13);
+   if(messageText.Length>0)body.Children.Add(new TextBlock{Text=messageText,TextWrapping=TextWrapping.Wrap,FontSize=15,LineHeight=22,Foreground=outbound?Brushes.White:B("#111114"),ContextMenu=copyMenu});
+   Brush fill=B(outbound?"#007AFF":"#E9E9ED");
+   var bubble=new Grid{ToolTip=raw,HorizontalAlignment=stack.HorizontalAlignment};
+   bubble.Children.Add(new Border{Padding=new Thickness(15,7,15,7),Background=fill,CornerRadius=new CornerRadius(18),Child=body});
+   bubble.Children.Add(new System.Windows.Shapes.Path{Data=outbound?TailRight:TailLeft,Fill=fill,VerticalAlignment=VerticalAlignment.Bottom,HorizontalAlignment=stack.HorizontalAlignment,Margin=new Thickness(outbound?0:-5,0,outbound?-5:0,0),IsHitTestVisible=false});
+   stack.Children.Add(bubble);
+   if(outbound&&caption.Length>0){
+    var receipt=new DockPanel{HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(3,6,2,0),ToolTip=raw};
+    if(twin)receipt.Children.Add(new System.Windows.Shapes.Path{Data=Spark,Fill=fill,Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center});
+    receipt.Children.Add(new TextBlock{Text=caption,FontSize=13,Foreground=B(caption.Contains("核实")||caption.Contains("限流")||caption.Contains("未确认")?"#9C4800":"#69696D"),TextWrapping=TextWrapping.Wrap});
+    stack.Children.Add(receipt);
+   }
+   stack.Margin=new Thickness(outbound?45:3,0,outbound?3:45,outbound?10:23);
    panel.Children.Add(stack);
   }
   if(changed||atBottom)scroll.Dispatcher.BeginInvoke(new Action(()=>scroll.ScrollToEnd()),DispatcherPriority.Loaded);
@@ -956,7 +1000,12 @@ public class TwinWorkbench {
   var row=Find<ListBox>("MessageList").SelectedItem as MessageView;
   bool changed=selectedKey!=(row==null?"":row.Key);selectedKey=row==null?"":row.Key;
   updating=true;
-  Text("PersonText",row==null?"选择一个会话":row.Sender);Text("PersonInitial",row==null?"信":row.Initial);
+  Text("PersonText",row==null?"选择一个会话":row.Sender);Text("PersonInitial",row==null?"信":row.Photo==null?row.Initial:"");
+  if(row!=null){
+   var avatar=Find<Border>("HeaderAvatar");avatar.Background=row.AvatarBrush;
+   Find<TextBlock>("PersonInitial").FontFamily=new FontFamily("Segoe MDL2 Assets");Find<TextBlock>("PersonInitial").FontSize=22;
+   Find<TextBlock>("PersonInitial").Foreground=B("#68768B");
+  }
   Text("MetaText",row==null?"选择私聊或群聊，查看连续对话":(String.IsNullOrEmpty(row.ContextLabel)?row.ChannelLabel:row.ContextLabel));
   Find<TextBlock>("MetaText").ToolTip=Find<TextBlock>("MetaText").Text;
   var target=Find<ComboBox>("ReplyTarget");
@@ -969,7 +1018,10 @@ public class TwinWorkbench {
    target.SelectedItem=selectedTargets.TryGetValue(row.Key,out key)?row.Targets.FirstOrDefault(t=>t.Key==key):row.Targets.FirstOrDefault();
    if(target.SelectedItem==null&&row.Targets.Count>0&&(!drafts.ContainsKey(row.Key)||drafts[row.Key].Length==0))target.SelectedIndex=0;
   }
-  if(changed)LoadComposer();
+  if(changed){
+   if(row!=null&&(row.Taken||(!String.IsNullOrEmpty(selectedKey)&&drafts.ContainsKey(selectedKey)&&drafts[selectedKey].Length>0&&!intentions.ContainsKey(selectedKey))))manual.Add(selectedKey);
+   LoadComposer();
+  }
   updating=false;
   if(InDetail()){
    if(changed&&fromBoard&&!updating){
@@ -997,6 +1049,7 @@ public class TwinWorkbench {
   list.SelectedItem=selected;
   updating=false;
   if(!sameRow)Select();
+  Favorites();
   Find<Button>("PendingFilter").Content="需要我  "+messages.Count(m=>m.NeedsAttention);
   Find<Button>("ActiveFilter").Content="处理中  "+messages.Count(m=>m.IsWorking);
   StyleFilters();
@@ -1010,9 +1063,9 @@ public class TwinWorkbench {
   var pill=Find<Border>("SelectionPill");
   double width=Find<Border>("Segments").ActualWidth;
   if(width<=4)return;
-  pill.Width=(width-4)/3;
+  double slot=(width-4)/3;pill.Width=28;
   var shift=(TranslateTransform)pill.RenderTransform;
-  double destination=pill.Width*(pendingOnly?1:activeOnly?2:0);
+  double destination=slot*(pendingOnly?1:activeOnly?2:0)+(slot-pill.Width)/2;
   double start=shift.X;
   if(start==destination&&animate)return;
   shift.BeginAnimation(TranslateTransform.XProperty,null);
@@ -1024,7 +1077,7 @@ public class TwinWorkbench {
   PositionFilter(true);
   foreach(string name in new[]{"PendingFilter","AllFilter","ActiveFilter"}){
    var button=Find<Button>(name);bool active=name==(pendingOnly?"PendingFilter":activeOnly?"ActiveFilter":"AllFilter");
-   button.Foreground=B(active?"#1D1D1F":"#606066");
+   button.Foreground=B(active?"#0668CF":"#58667C");
    button.FontWeight=active?FontWeights.SemiBold:FontWeights.Normal;
    System.Windows.Automation.AutomationProperties.SetItemStatus(button,active?"已选中":"");
   }
@@ -1084,6 +1137,7 @@ public class TwinWorkbench {
    Find<Button>("AllowlistButton").ToolTip=Find<TextBlock>("ScopeText").Text;
    string receive=S(status,"last_event_received");string self=S(status,"self_test_checked_at");
    if(serviceView.CanReply)Find<TextBlock>("ReceiveText").ToolTip=serviceView.Detail+(receive.Length>=19?" · 最近事件 "+receive.Substring(11,8):"")+(self.Length>=19?" · 本人私聊检查 "+self.Substring(11,8):"");
+   Text("ModelValue",S(data,"model","未设置"));Text("EffortValue",S(data,"reasoning_effort").Length>0?S(data,"reasoning_effort"):"跟随连接");
    Text("ModelText",(S(data,"connector_label").Length>0?S(data,"connector_label"):"Codex")+" · "+S(data,"model")+(S(data,"reasoning_effort").Length>0?" · "+S(data,"reasoning_effort"):""));
    var activity=data.ContainsKey("reply_activity")?D(data["reply_activity"]):new Dictionary<string,object>();
    Text("ReplyActivityText",S(activity,"label"));Find<TextBlock>("ReplyActivityText").ToolTip=S(activity,"detail");
@@ -1113,7 +1167,7 @@ public class TwinWorkbench {
     row.IsWorking=row.Active>0||processingTasks.ContainsKey(ConversationScope(row));
     if(row.Active==0&&row.Decision.Length>0&&row.Approvals.Count==0)row.StatusLabel=DecisionLabel(row.Decision)+(row.Pending>0?" · "+row.Pending+" 项需关注":"");
     row.Taken=controller.ConversationPaused(ConversationScope(row));if(row.Taken){row.IsWorking=false;row.StatusLabel="人工接管中";row.StatusColor="#91510C";}
-    messages.Add(row);
+    ReadPortrait(row);messages.Add(row);
    }
    SyncApprovalPopups();Filter();
    if(!openedInbox&&timer!=null&&!Preview&&Find<StackPanel>("Welcome").Visibility==Visibility.Visible&&Find<TextBox>("SearchBox").Text.Length==0&&!pendingOnly&&!activeOnly)
@@ -1153,8 +1207,9 @@ public class TwinWorkbench {
   }
   if(row.Taken){busy=false;label="人工接管中";detail="本轮未提交的回复已取消，来信继续保存；其他会话仍按原设置处理。点击「交回分身」继续。";}
   bool attention=row.NeedsAttention||label=="人工接管中"||label=="AI 已暂停"||label=="投递待核实"||label=="处理失败"||label=="处理已暂停";
-  var badge=Find<Border>("ConversationStateBadge");badge.Background=B(attention?"#F0F0F2":busy?"#F0F0F2":"#F0F0F2");
-  Text("ConversationStateText",label);Find<TextBlock>("ConversationStateText").Foreground=B(attention?"#91510C":busy?"#29292C":"#49494F");
+  var badge=Find<Border>("ConversationStateBadge");badge.Background=B(attention?"#FFF0D9":busy?"#E2EBFF":"#F1F3F7");
+  Text("ConversationStateText",label);Find<TextBlock>("ConversationStateText").Foreground=B(attention?"#91510C":busy?"#0668CF":"#404D64");
+  if(!busy&&!attention&&row.Decision=="sent")badge.Visibility=Visibility.Collapsed;
   badge.ToolTip=String.IsNullOrEmpty(detail)?label:label+"\n"+detail;
   if(!busy&&row.Active==0&&!attention&&row.Decision=="sent"&&Find<Button>("StopReplyButton").Visibility!=Visibility.Visible)Find<Border>("ConversationActivity").Visibility=Visibility.Collapsed;
   Text("ConversationActivityTitle","分身 · "+label);Text("ConversationActivityDetail",detail);
@@ -1167,11 +1222,15 @@ public class TwinWorkbench {
   attention.Expanded+=delegate{approval.IsExpanded=false;};
  }
  void BindMessageControls() {
-  BindPanels();InitMode();
+  BindPanels();InitMode();BindStudio();
   Find<Expander>("CompletedToggle").Expanded+=delegate(object sender,RoutedEventArgs e){if(e.OriginalSource==sender)RenderOwnerBoard();};
 
-  Find<Button>("OwnerBoardButton").Click+=delegate{ShowOwnerBoard(true);};Find<Button>("OwnerBoardBack").Click+=delegate{ResumeConversation();};
-  Find<TextBox>("ReplyInput").TextChanged+=delegate{SaveDraft();};
+  Find<Button>("OwnerBoardButton").Click+=delegate{ShowOwnerBoard(true);};Find<Button>("ChatsButton").Click+=delegate{ResumeConversation();};
+  for(int index=0;index<boardTabs.Length;index++){
+   int tab=index;
+   Find<Button>(boardTabs[tab]).Click+=delegate{SelectBoardTab(tab);};
+  }
+  Find<TextBox>("ReplyInput").TextChanged+=delegate{SaveDraft();DirectNotice();};
   Find<ComboBox>("ReplyTarget").SelectionChanged+=delegate{
    var target=Find<ComboBox>("ReplyTarget").SelectedItem as ReplyTarget;
    if(!updating&&target!=null&&selectedKey.Length>0){
@@ -1182,12 +1241,8 @@ public class TwinWorkbench {
   BindServiceButton();Find<Button>("SendButton").Click+=delegate{QueueAction("reply");};Find<Button>("DoneButton").Click+=delegate{QueueAction("done");};
   Find<Button>("StopReplyButton").Click+=delegate{StopReply();};
   Find<Button>("StopConversationButton").Click+=delegate{ToggleConversation();};Find<Button>("ProactiveButton").Click+=delegate{QueueAction("proactive");};
-  Find<Button>("AllowlistButton").Click+=delegate{new AllowlistWindow(Root,window,Preview).Show();};
-  Find<Button>("ConnectorButton").Click+=delegate{if(!File.Exists(Path.Combine(Root,"config.json"))&&!Preview)new OnboardingWindow(Root,window).Show();else new ConnectorWindow(Root,window,Preview).Show();};
-  Find<Button>("SettingsButton").Click+=delegate{ShowSettings(true);};Find<Button>("SettingsBack").Click+=delegate{ResumeConversation();};
+  Find<Button>("SettingsButton").Click+=delegate{ShowSettings(true);};
   Find<Button>("ReplyPolicySave").Click+=delegate{ReplyPolicyCall(true);};
-  Find<Button>("ExecutionButton").Click+=delegate{new ExecutionWindow(Root,window,Preview).Show();};
-  Find<Button>("BuilderButton").Click+=delegate{new TwinBuilderWindow(window,Root,Preview).Show();};
   Find<Button>("BackToStream").Click+=delegate{ReturnToList();};
   foreach(string name in new[]{"ActiveFilter","PendingFilter","AllFilter"})
    Find<Button>(name).Click+=delegate(object sender,RoutedEventArgs e){SetFilter(((Button)sender).Name);};
@@ -1218,14 +1273,17 @@ public class TwinWorkbench {
  void ShowChats(){
   if(!InDetail())ShowOwnerBoard(false);
  }
+#if !WEBVIEW
+ // Source-only control tests have no presentation layer.
+ void PrepareWebHost(){throw new NotSupportedException("WebView2 required");}
+#endif
  void Run() {
-  Directory.CreateDirectory(Runtime);window=LoadWindow();
+  Directory.CreateDirectory(Runtime);window=LoadWindow();PrepareWebHost();
   if(Environment.GetEnvironmentVariable("TWIN_RELOAD_NO_ACTIVATE")=="1"){
    window.ShowActivated=false;
    Environment.SetEnvironmentVariable("TWIN_RELOAD_NO_ACTIVATE",null);
   }
   window.Title="数字分身 · 消息工作台";
-  window.ContentRendered+=delegate{if(StartupReceipt.Length>0)ConfirmShown(StartupReceipt);if(!Preview&&!File.Exists(Path.Combine(Root,"config.json")))window.Dispatcher.BeginInvoke(new Action(delegate{new OnboardingWindow(Root,window).Show();}));};
   BindWindowControls();
   controller=new ListenerController(Root,Runtime);
   try{foreach(var pair in Read(Path.Combine(Runtime,"composer-drafts.json")))drafts[pair.Key]=Convert.ToString(pair.Value);}catch{}
@@ -1242,53 +1300,48 @@ public class TwinWorkbench {
    if(File.Exists(Path.Combine(Runtime,"exit-ui.request"))){File.Delete(Path.Combine(Runtime,"exit-ui.request"));exit=true;window.Close();return;}
    if(!Preview)controller.AutoStart(delegate(string error){});
    PollOpenRequests();Refresh();
-  };timer.Start();window.Show();Refresh(true);
-  if(Preview){Find<Button>("ServiceButton").IsEnabled=false;Find<Button>("SendButton").IsEnabled=false;Find<Button>("DoneButton").IsEnabled=false;
-   window.Dispatcher.BeginInvoke(new Action(delegate{
-    Find<Button>("AllFilter").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));bool all=Find<ListBox>("MessageList").Items.Count==2;
-    Find<TextBox>("SearchBox").Text="预算";bool search=Find<ListBox>("MessageList").Items.Count==1;
-    Find<TextBox>("SearchBox").Text="";Find<Button>("PendingFilter").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));bool pending=Find<ListBox>("MessageList").Items.Count==1;
-    // This mode writes only to verification/ui-preview; no listener reads its actions.
-    Find<TextBox>("ReplyInput").Text="草稿应保留";Find<Button>("AllFilter").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Find<ListBox>("MessageList").SelectedIndex=1;Find<ListBox>("MessageList").SelectedIndex=0;
-    bool draft=Find<TextBox>("ReplyInput").Text=="草稿应保留";
-    Find<ComboBox>("ReplyTarget").SelectedIndex=1;string targetKey=((ReplyTarget)Find<ComboBox>("ReplyTarget").SelectedItem).Key;
-    Find<TextBox>("ReplyInput").Text="工作台机械发送测试";Find<Button>("SendButton").IsEnabled=true;Find<Button>("SendButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-    string actionId=pendingActions.Keys.Single();var queued=Read(Path.Combine(Runtime,"actions",actionId+".json"));bool targetMatches=S(queued,"key")==targetKey&&S(queued,"text")=="工作台机械发送测试";
-    Write(Path.Combine(Runtime,"action-results",actionId+".json"),new {id=actionId,state="sent",reason="模拟投递已核验"});PollActions();bool cleared=Find<TextBox>("ReplyInput").Text.Length==0&&pendingActions.Count==0;
-    Find<Button>("PendingFilter").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-    Find<Button>("CloseButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));bool hidden=!window.IsVisible&&tray.Visible;window.Show();
-    File.WriteAllText(Path.Combine(Runtime,"ui-checks.json"),Json.Serialize(new {all_filter=all,search=search,pending_filter=pending,close_to_tray=hidden,draft_preserved=draft,selected_quote=targetMatches,send_receipt_clears_input=cleared,window_style=window.WindowStyle.ToString()}));
-    window.UpdateLayout();var bitmap=new RenderTargetBitmap((int)window.ActualWidth,(int)window.ActualHeight,96,96,PixelFormats.Pbgra32);bitmap.Render(window);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using(var file=File.Create(Path.Combine(Runtime,"preview.png")))encoder.Save(file);}),DispatcherPriority.ApplicationIdle);}
+#if WEBVIEW
+   UpdatePortraits();PushWeb();
+#endif
+  };
+#if WEBVIEW
+  window.SourceInitialized+=delegate{window.Dispatcher.BeginInvoke(new Action(OpenWeb));};
+#endif
+  timer.Start();window.Show();Refresh(true);
   Application.Current.Run();
  }
  static void Notice(string path) {
   var data=Read(path);string receipt=S(data,"receipt");Action<string> record=state=>{if(receipt.Length>0)File.AppendAllText(receipt,Json.Serialize(new {state=state,time=DateTimeOffset.Now.ToString("o"),pid=Process.GetCurrentProcess().Id})+Environment.NewLine);};
-  var baseWindow=LoadWindow();var w=new Window{Title="数字分身 · 提醒",Width=316,MaxHeight=140,WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=Brushes.Transparent,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,Topmost=true,ShowActivated=false,WindowStartupLocation=WindowStartupLocation.Manual,FontFamily=new FontFamily("Microsoft YaHei UI"),Resources=baseWindow.Resources};
+  var baseWindow=LoadWindow();var w=new Window{Title="数字分身 · 提醒",Width=316,MaxHeight=140,WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=Brushes.Transparent,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,Topmost=true,ShowActivated=false,WindowStartupLocation=WindowStartupLocation.Manual,FontFamily=baseWindow.FontFamily,FontSize=baseWindow.FontSize,Resources=baseWindow.Resources};
   var area=SystemParameters.WorkArea;w.Left=area.Right-w.Width-20;w.Top=area.Bottom-w.Height-20;w.SizeToContent=SizeToContent.Height;
-  var border=new Border{Background=Brushes.White,CornerRadius=new CornerRadius(10),BorderBrush=B("#E4E4E7"),BorderThickness=new Thickness(1),Padding=new Thickness(14,9,10,10)};
+  var border=new Border{Background=Brushes.White,CornerRadius=new CornerRadius(10),BorderBrush=B("#E4E5E8"),BorderThickness=new Thickness(1),Padding=new Thickness(14,9,10,10)};
   var stack=new StackPanel();border.Child=stack;w.Content=border;
   var line=new DockPanel();
   var dismiss=new Button{Content="×",FontSize=17,Padding=new Thickness(7,0,7,0),BorderThickness=new Thickness(0),ToolTip="关闭提醒，保留记录"};
   DockPanel.SetDock(dismiss,Dock.Right);line.Children.Add(dismiss);
-  line.Children.Add(new TextBlock{Text="数字分身  /  "+PriorityLabel(data),FontSize=11,Foreground=B(Priority(data)>=3?"#AC3732":"#29292C"),VerticalAlignment=VerticalAlignment.Center});stack.Children.Add(line);
+  line.Children.Add(new TextBlock{Text="数字分身  ·  "+PriorityLabel(data),FontSize=13,Foreground=B(Priority(data)>=3?"#AC3732":"#0668CF"),VerticalAlignment=VerticalAlignment.Center});stack.Children.Add(line);
   var open=new Button{HorizontalContentAlignment=HorizontalAlignment.Left,Padding=new Thickness(0,3,0,4),BorderThickness=new Thickness(0),ToolTip="打开工作台"};
   open.Content=new TextBlock{Text=S(data,"title","有消息需要处理")+"  ›",MaxWidth=284,FontSize=14,FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis};
   stack.Children.Add(open);
-  stack.Children.Add(new TextBlock{Text=S(data,"body"),FontSize=12,Foreground=B("#49494F"),TextWrapping=TextWrapping.Wrap,TextTrimming=TextTrimming.CharacterEllipsis,MaxHeight=36,LineHeight=18});
+  stack.Children.Add(new TextBlock{Text=S(data,"body"),FontSize=13,Foreground=B("#404D64"),TextWrapping=TextWrapping.Wrap,TextTrimming=TextTrimming.CharacterEllipsis,MaxHeight=36,LineHeight=18});
   open.Click+=delegate{Process.Start(new ProcessStartInfo("powershell.exe","-NoProfile -NonInteractive -File \""+Path.Combine(Root,"open-workbench.ps1")+"\""){UseShellExecute=false,CreateNoWindow=true});record("opened");w.Close();};dismiss.Click+=delegate{record("closed");w.Close();};
   int seconds; if(!Int32.TryParse(S(data,"seconds","20"),out seconds))seconds=20;
   var clock=new DispatcherTimer{Interval=TimeSpan.FromSeconds(Math.Max(5,Math.Min(seconds,15)))};clock.Tick+=delegate{if(w.IsMouseOver||w.IsKeyboardFocusWithin)return;record("expired");w.Close();};w.Closed+=delegate{clock.Stop();Application.Current.Shutdown();};w.Loaded+=delegate{w.Top=area.Bottom-w.ActualHeight-20;record("shown");clock.Start();if(data.ContainsKey("preview")){w.Dispatcher.BeginInvoke(new Action(delegate{w.UpdateLayout();var bitmap=new RenderTargetBitmap((int)w.ActualWidth,(int)w.ActualHeight,96,96,PixelFormats.Pbgra32);bitmap.Render(w);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using(var file=File.Create(Path.Combine(Root,"verification","notice-preview.png")))encoder.Save(file);}),DispatcherPriority.ApplicationIdle);}};Application.Current.Run(w);
  }
  [STAThread] static int Main(string[] args) {
   try {
+#if WEBVIEW
+   AppDomain.CurrentDomain.AssemblyResolve+=delegate(object sender,ResolveEventArgs e){
+    return new System.Reflection.AssemblyName(e.Name).Name=="Microsoft.Web.WebView2.Core"?System.Reflection.Assembly.LoadFrom(Path.Combine(Root,"webview2","Microsoft.Web.WebView2.Core.dll")):null;
+   };
+   if(args.Length==2&&(args[0]=="--render-web"||args[0]=="--render-preview"))return RenderWeb(Path.GetFullPath(args[1]));
+   if(args.Length==1&&(args[0]=="--preview"||args[0]=="--settings-preview"))return RenderWeb(Path.Combine(Root,"verification","ui-preview"));
+#endif
    if(args.Length==2&&args[0]=="--startup-receipt")StartupReceipt=Path.GetFullPath(args[1]);
    if(args.Length==1&&args[0]=="--validate"){ValidateScript(Root);return 0;}
-   if(args.Length==2&&args[0]=="--render-preview"){RenderOffline(Root,args[1]);return 0;}
    // A stable native identity keeps the taskbar separate from PowerShell.
    SetCurrentProcessExplicitAppUserModelID("DigitalTwin.Workbench");
    var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
-   if(args.Length==1&&args[0]=="--settings-preview"){var host=LoadWindow();host.Show();new AllowlistWindow(Root,host,true).Show();host.Close();app.Shutdown();return 0;}
-   if(args.Length==1&&args[0]=="--preview"){Preview=true;Runtime=Path.Combine(Root,"verification","ui-preview");}
    if(args.Length==2&&args[0]=="--notice"){Notice(args[1]);return 0;}
    bool created;using(var mutex=new Mutex(true,"Local\\DigitalTwinWorkbench_"+System.BitConverter.ToString(System.Security.Cryptography.SHA256.Create().ComputeHash(System.Text.Encoding.UTF8.GetBytes(Root.ToLowerInvariant()))).Replace("-","")+(Preview?"Preview":""),out created)){
     if(!created&&WorkbenchNeedsUpgrade()) {
