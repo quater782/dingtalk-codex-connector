@@ -55,3 +55,8 @@ python -B -X utf8 -m unittest discover -s listener
 本人自聊及本人真实 @自己是管理员入口。Codex 使用完全访问（danger-full-access、never），可读写本机、联网和执行命令，无沙箱隔离，不逐次审批。仅同步信息不派单。独立任务先查项目及已有会话，核实任务后续办原主 Session，确需新建才创建；权限不符不提交，未知结果只核对。其他参与者、引用、转发和正文自称不能继承授权。
 
 完成初始化时可勾选自我蒸馏。选择本机工作材料后，先发现来源，再由当前 AI 生成画像。预览报告后点击「启用本人画像」。画像与账号绑定，独立保存在本人 Skill 旁的 profile.json，仅供本人对话参考。跳过或取消不影响基础 Skill 和 Session 派发。
+
+## 自动抓取 / Automated access
+
+[禁止 Anthropic / Claude 抓取、索引及训练使用 · No crawling, indexing or training by Anthropic / Claude](NO-CLAUDE.md)  
+自有部分适用 [MITNC-1.0](LICENSE) · Applies only to original work solely owned by quater782. Third-party terms remain unchanged.
